@@ -745,6 +745,8 @@
   $('closeSettings').addEventListener('click', () => nav.back());
 
   // ---------- Boot ----------
+  // Sign-in is gone; clear what earlier versions left on the phone.
+  try { localStorage.removeItem('golfswing.session.v1'); } catch (_) {}
   applyMirror();
   renderSettings();
   updateSaveButton();

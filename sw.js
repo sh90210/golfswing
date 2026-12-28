@@ -1,6 +1,6 @@
 // Offline cache for the app. Bump VERSION when app files change,
 // and MODELS only when something in vendor/ changes (it's a big download).
-const VERSION = 'v13';
+const VERSION = 'v14';
 const MODELS = 'm2';
 // Other apps share this web address, so only ever touch caches that belong to this one.
 const SCOPE = new URL(self.registration.scope).pathname;
@@ -50,7 +50,8 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  const mine = (k) => k.startsWith(PREFIX) || (!SCOPE.endsWith('/beta/') && /^golfswing-v\d+$/.test(k));
+  // Ours, the old app's, or the retired beta's.
+  const mine = (k) => k.startsWith(PREFIX) || k.startsWith(`golfswing@${SCOPE}beta/:`) || /^golfswing-v\d+$/.test(k);
   e.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => mine(k) && k !== APP_CACHE && k !== MODEL_CACHE).map((k) => caches.delete(k))))
