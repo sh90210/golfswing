@@ -24,6 +24,9 @@
   const pSpeed = $('pSpeed');
   const pTraceBtn = $('pTraceBtn');
   const pTraceLabel = $('pTraceLabel');
+  const pStrip = $('pStrip');
+  const pSpot = $('pSpot');
+  const SPOTS = [...pStrip.querySelectorAll('button')];
 
   let rows = [];
   let thumbUrls = {};
@@ -189,9 +192,12 @@
     pVideo.playbackRate = rate;
     pVideo.defaultPlaybackRate = rate;
     startTrace(r);
+    renderTempo(r);
+    showSpot(null);
+    drawSpots(r, token);
     try { await pVideo.play(); } catch (_) {}
     // Swings saved before the new tracer (or without a trace) get traced now, once.
-    if (!(r.trace && r.trace.v === 5)) retrace(r, blobForTrace);
+    if (!(r.trace && r.trace.v === 5) && !r.traceFailed) retrace(r, blobForTrace);
     pVideo.playbackRate = rate;
     updatePlayIcon();
   }
@@ -246,10 +252,12 @@
     if (!blob || tracing) return;
     tracing = { row: r, progress: 0 };
     updateTraceLabel();
+    renderTempo(r);
     try {
       const trace = await tracer().analyzeClip(blob, {
         fps: 30,
         durationSec: (r.duration_ms || 4000) / 1000,
+        onTiming: (timing) => { r.timing = timing; store().updateSwing(r, { timing }).catch(() => {}); },
         onProgress: (p) => { if (tracing) { tracing.progress = p; updateTraceLabel(); } },
         isCancelled: () => playerEl.classList.contains('hidden'),
       });
@@ -262,9 +270,65 @@
       r.traceError = 'Tracer didn\'t load';
     } finally {
       tracing = null;
-      if (rows[current] === r && !playerEl.classList.contains('hidden')) startTrace(r);
+      if (rows[current] === r && !playerEl.classList.contains('hidden')) { startTrace(r); renderTempo(r); drawSpots(r, loadToken); }
     }
   }
+
+  // ---------- Key positions and tempo ----------
+  function spotTimes(r) {
+    const t = r && r.timing;
+    if (!t) return null;
+    const last = Math.max(0, (duration || t.finish) - 0.05);
+    return { address: Math.max(0, t.start - 0.05), top: t.top, impact: t.impact, finish: Math.min(t.finish, last) };
+  }
+
+  function renderTempo(r) {
+    const t = r.timing;
+    $('pRatio').textContent = t ? t.ratio.toFixed(1) : '–';
+    $('pTempoText').textContent = t ? `Back ${t.back.toFixed(2)} s\nDown ${t.down.toFixed(2)} s` : tracing ? 'Measuring tempo…' : 'No tempo for this one';
+    SPOTS.forEach((b) => { b.disabled = !t; });
+  }
+
+  // Little pictures of the four positions, taken from the clip itself.
+  async function drawSpots(r, token) {
+    SPOTS.forEach((b) => { const c = b.querySelector('canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); });
+    const times = spotTimes(r);
+    if (!times || !objectUrl) return;
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.src = objectUrl;
+    await waitFor(v, 'loadeddata', 5000);
+    for (const b of SPOTS) {
+      if (token !== loadToken) break;
+      const seeked = waitFor(v, 'seeked', 2000);
+      v.currentTime = Math.max(0.001, times[b.dataset.k]);
+      await seeked;
+      if (token !== loadToken || !v.videoWidth) break;
+      const c = b.querySelector('canvas');
+      const s = Math.max(c.width / v.videoWidth, c.height / v.videoHeight);
+      const w = v.videoWidth * s, h = v.videoHeight * s;
+      c.getContext('2d').drawImage(v, (c.width - w) / 2, (c.height - h) / 2, w, h);
+    }
+    v.removeAttribute('src'); v.load();
+  }
+
+  function showSpot(k) {
+    SPOTS.forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+    pSpot.classList.toggle('hidden', !k);
+    const t = rows[current] && rows[current].timing;
+    if (!k || !t) return;
+    $('pSpotName').textContent = k;
+    $('pSpotTime').textContent = { address: '', top: `${t.back.toFixed(2)} s back`, impact: `${t.down.toFixed(2)} s down`, finish: '' }[k];
+  }
+
+  pStrip.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    const times = b && spotTimes(rows[current]);
+    if (!times) return;
+    pVideo.pause();
+    pVideo.currentTime = Math.max(0.001, times[b.dataset.k]);
+    showSpot(b.dataset.k);
+  });
 
   function closePlayer() {
     loadToken++;
@@ -279,8 +343,8 @@
 
   function updatePlayIcon() {
     const paused = pVideo.paused;
-    pPlay.classList.toggle('paused', paused);
-    pPlay.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    pPlay.textContent = paused ? 'Play' : 'Pause';
+    if (!paused) showSpot(null);
   }
 
   pPlay.addEventListener('click', () => {
@@ -300,6 +364,7 @@
   let seeking = false;
   pSeek.addEventListener('input', () => {
     seeking = true;
+    showSpot(null);
     pVideo.pause();
     if (duration) pVideo.currentTime = (pSeek.value / 1000) * duration;
     pTime.textContent = fmt(pVideo.currentTime);

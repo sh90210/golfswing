@@ -32,7 +32,7 @@
 
   const newest = (a, b) => new Date(b.recorded_at) - new Date(a.recorded_at);
 
-  async function saveSwing({ video, thumb, recordedAt, durationMs, trace, facing }) {
+  async function saveSwing({ video, thumb, recordedAt, durationMs, trace, facing, timing }) {
     // Ask Chrome not to clear saved swings when the phone runs low on space.
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
     const id = `local-${recordedAt.getTime()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -43,6 +43,7 @@
       size_bytes: video.size + (thumb ? thumb.size : 0),
       mime_type: video.type || 'video/mp4',
       trace: trace || null,
+      timing: timing || null,   // when the swing started, topped and hit
       facing: facing === 'environment' ? 'environment' : 'user',
       thumb_path: thumb ? id : null,
       thumb: thumb || null,

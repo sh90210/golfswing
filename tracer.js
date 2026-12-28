@@ -149,22 +149,31 @@
 
       const frames = [];   // { t, gray }
       const poses = [];    // { t, P }
+      const dense = [];    // hand positions as often as the phone manages, for the tempo
+      let cost = 0, checks = 0;
       let lastT = -1, lastPoseT = -1, done = false;
       const grab = (t) => {
         if (done || t <= lastT + 1e-4) return;
         lastT = t;
         ctx.drawImage(v, 0, 0, W, H);
         frames.push({ t, gray: toGray(ctx.getImageData(0, 0, W, H).data, W * H) });
-        if (t - lastPoseT >= 0.065) {
+        // Quick phones check every frame; slow ones about 15 times a second.
+        if (t - lastPoseT >= (checks > 3 && cost / checks < 30 ? 0.015 : 0.064)) {
           lastPoseT = t;
           currentT = t;
           let lm = null;
+          const began = performance.now();
           try {
             const res = pose.detectForVideo(canvas, nextTs());
             lm = res && res.landmarks && res.landmarks[0];
           } catch (_) {}
           const P = readPose(lm, W, H);
-          if (P && P.S > 8) poses.push({ t, P });
+          checks++;
+          if (checks > 1) cost += performance.now() - began; // the first one is always slow
+          if (P && P.S > 8) {
+            dense.push({ t, hx: P.hx, hy: P.hy, S: P.S });
+            if (!poses.length || t - poses[poses.length - 1].t >= 0.064) poses.push({ t, P });
+          }
         }
         if (opts.onProgress) opts.onProgress(Math.min(0.85, 0.85 * t / total));
       };
@@ -198,6 +207,23 @@
       v.pause();
       if (cancelled()) return null;
 
+      if (opts.onTiming) {
+        let timing = window.GS.timing.measure(dense);
+        // The downswing lasts about a quarter of a second. If this phone only caught a few
+        // moments of it, go over that part again slowly enough to see every frame.
+        if (timing && cost / Math.max(1, checks - 1) > 18) {
+          const near = dense.filter((p) => p.t > timing.top - 0.1 && p.t < timing.impact + 0.12);
+          const gap = near.reduce((g, p, i) => (i ? Math.max(g, p.t - near[i - 1].t) : 0), 0);
+          if (gap > 0.045 || near.length < 6) {
+            const extra = await lookAgain(v, canvas, ctx, W, H, timing.top - 0.35, timing.impact + 0.3, cost / Math.max(1, checks - 1), cancelled);
+            if (cancelled()) return null;
+            const from = extra.length ? extra[0].t : Infinity, to = extra.length ? extra[extra.length - 1].t : -Infinity;
+            const merged = dense.filter((p) => p.t < from || p.t > to).concat(extra).sort((p, q) => p.t - q.t);
+            timing = window.GS.timing.measure(merged) || timing;
+          }
+        }
+        if (timing) opts.onTiming(timing);
+      }
       if (poses.length < 5) { lastError = 'nobody'; return null; }
       const win = findSwingWindow(poses);
       if (!win) { lastError = 'noswing'; return null; }
@@ -228,6 +254,41 @@
       v.remove();
       URL.revokeObjectURL(url);
     }
+  }
+
+  // Play from..to at a speed this phone can keep up with, finding the hands in every frame.
+  async function lookAgain(v, canvas, ctx, W, H, from, to, msPerCheck, cancelled) {
+    const out = [];
+    v.pause();
+    const seeked = once(v, 'seeked', 2000);
+    v.currentTime = Math.max(0, from);
+    await seeked;
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
+      const guard = setTimeout(finish, 9000);
+      v.addEventListener('ended', finish, { once: true });
+      const look = (t) => {
+        ctx.drawImage(v, 0, 0, W, H);
+        try {
+          const res = pose.detectForVideo(canvas, nextTs());
+          const P = readPose(res && res.landmarks && res.landmarks[0], W, H);
+          if (P && P.S > 8 && (!out.length || t > out[out.length - 1].t)) out.push({ t, hx: P.hx, hy: P.hy, S: P.S });
+        } catch (_) {}
+        if (t >= to || cancelled()) finish();
+      };
+      const next = () => {
+        if (done) return;
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((_, meta) => { if (!done) { look(meta.mediaTime); next(); } });
+        else requestAnimationFrame(() => { if (!done) { look(v.currentTime); next(); } });
+      };
+      next();
+      v.playbackRate = Math.max(0.0625, Math.min(RATE, 33 / (msPerCheck * 1.6)));
+      const p = v.play();
+      if (p && p.catch) p.catch(finish);
+    });
+    v.pause();
+    return out;
   }
 
   // Find the swing from the hands: address (low, still) → top (highest) → impact (fastest, low again).
