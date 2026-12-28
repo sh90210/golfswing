@@ -9,25 +9,21 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="preload" href="vendor/fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="mirror">
   <main id="stage">
-    <div id="view">
-      <video id="preview" autoplay playsinline muted></video>
-      <div id="swingCount" class="hidden" aria-label="Swings this session"></div>
-      <div class="top-right">
-        <button id="flipBtn" class="icon-btn" aria-label="Switch camera">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2.2A1.8 1.8 0 0 0 13.7 4h-3.4a1.8 1.8 0 0 0-1.5.8L7.2 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15.5 12.5a3.5 3.5 0 0 1-6.2 2.2"/><path d="M8.5 13.5a3.5 3.5 0 0 1 6.2-2.2"/><path d="M14.7 9.2v2.1h-2.1"/><path d="M9.3 16.8v-2.1h2.1"/></svg>
-        </button>
-        <button id="settingsBtn" class="icon-btn" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"/></svg></button>
-      </div>
-      <div id="progress"><div id="progressFill"></div></div>
-    </div>
-
+    <video id="preview" autoplay playsinline muted></video>
     <video id="playback" playsinline muted></video>
     <canvas id="traceCanvas" aria-hidden="true"></canvas>
+
+    <div id="progress"><div id="progressFill"></div></div>
+    <div id="countdown" class="hidden"></div>
+
+    <div class="chips">
+      <span id="status" class="chip hidden" role="status"></span>
+      <span id="tempoChip" class="chip hidden"></span>
+    </div>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -36,22 +32,18 @@
       <button id="retryBtn" class="text-btn">Enable camera</button>
     </div>
 
-    <!-- One block, two faces: big words while you're at the ball, almost nothing during a replay. -->
-    <footer id="block">
-      <div id="status" class="say" aria-live="polite">Ready</div>
-      <p id="sub" class="sub"></p>
-      <div id="replayInfo">
-        <span id="replayCount"></span>
-        <span id="replayTempo"></span>
-        <div class="r-bar"><i id="replayFill"></i></div>
-      </div>
-      <div class="acts">
-        <button id="mainBtn">Start</button>
-        <button id="saveBtn">Save</button>
-        <button id="beepBtn" class="sq" aria-pressed="false" aria-label="Tempo beeper"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3h7l4 18h-15z"/><path d="M12 15.5 18.5 6"/><path d="M6 15.5h12"/></svg><span id="beepState">Off</span></button>
-        <button id="galleryBtn" class="sq" aria-label="Open saved swings"><img id="galleryThumb" alt="" class="hidden"><svg id="galleryIcon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg></button>
-      </div>
-    </footer>
+    <!-- Floating bar. The middle button never moves; the sides change during a replay. -->
+    <nav id="dock" aria-label="Controls">
+      <button id="galleryBtn" class="d-side only-idle">
+        <img id="galleryThumb" alt="" class="hidden">
+        <svg id="galleryIcon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg>
+        <span>swings</span>
+      </button>
+      <button id="saveBtn" class="d-side"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg><span id="saveCaption">save</span></button>
+      <button id="mainBtn" aria-label="Record"><i></i></button>
+      <button id="settingsBtn" class="d-side only-idle"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h8M17 7.500h3M4 16.500h3M12 16.500h8"/><circle cx="14.500" cy="7.500" r="2.500"/><circle cx="9.500" cy="16.500" r="2.500"/></svg><span>settings</span></button>
+      <button id="traceBtn" class="d-side only-replay" aria-pressed="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18C5 9 10 5 19 5"/><circle cx="19" cy="5" r="1.800" fill="currentColor"/></svg><span>trace</span></button>
+    </nav>
   </main>
 
   <!-- Saved swings -->
@@ -135,11 +127,11 @@
       </div>
       <p class="note">"When I swing" spots full swings by itself, practice swings included. Use the countdown for putts and short chips.</p>
 
-      <h3>Tempo beeper</h3>
+      <h3>Metronome</h3>
       <div class="group">
         <div class="row">
-          <span class="label">Beep my tempo<small>Three tones: start back, start down, hit</small></span>
-          <label class="switch"><input type="checkbox" data-key="tempoOn" aria-label="Tempo beeper"><span></span></label>
+          <span class="label">Play while I swing<small>Three tones: start back, start down, hit</small></span>
+          <label class="switch"><input type="checkbox" data-key="tempoOn" aria-label="Metronome"><span></span></label>
         </div>
         <div class="row col">
           <span class="label">Rhythm</span>
@@ -203,6 +195,12 @@
       <h3>Camera</h3>
       <div class="group">
         <div class="row col">
+          <span class="label">Camera</span>
+          <div class="seg" data-key="facing">
+            <button data-v="user">Front</button><button data-v="environment">Back</button>
+          </div>
+        </div>
+        <div class="row col">
           <span class="label">Video quality</span>
           <div class="seg" data-key="quality">
             <button data-v="480">480p</button><button data-v="720">720p</button><button data-v="1080">1080p</button>
@@ -215,7 +213,7 @@
           </div>
         </div>
       </div>
-      <p class="note">Every swing gets a club-head trace automatically. 60 fps gives a smoother, more accurate trace. Film from behind (down the line) with your whole body and club in the frame.</p>
+      <p class="note">Every swing gets a club-head trace automatically. 60 fps gives a smoother, more accurate trace. Filming from behind (down the line) works best.</p>
       <p id="camInfo" class="note"></p>
 
       <h3>Other</h3>

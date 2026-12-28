@@ -644,7 +644,8 @@
   // ---------- Drawing ----------
   function contentRect(el, vw, vh) {
     const cw = el.clientWidth, ch = el.clientHeight;
-    const s = Math.min(cw / vw, ch / vh);
+    // Match how the video itself is fitted: filling the screen (cover) or shown whole (contain).
+    const s = getComputedStyle(el).objectFit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
     return { x: (cw - vw * s) / 2, y: (ch - vh * s) / 2, w: vw * s, h: vh * s };
   }
 

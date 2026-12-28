@@ -5,11 +5,11 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 **watches for your swing → clips it → replays it → watches again**, until you tap stop.
 
 - **Auto mode** (default) spots full swings by itself. Countdown mode is still there for putts and short chips
-- Front or back camera (flip button next to settings); front camera lets you watch the replay from where you stand
+- Front or back camera (in Settings); front camera lets you watch the replay from where you stand
 - Countdown beeps so you know when recording starts
 - Optional slow-motion replays (last replay or all, at ¼×, ½× or ¾×)
-- **Club-head trace**, worked out automatically after every swing: red on the backswing, green on the downswing. Toggle it in Settings or in the player
-- **Tempo beeper** with on-screen words, and each swing's own tempo measured from the video
+- **Club-head trace**, worked out automatically after every swing: red on the backswing, green on the downswing. Toggle it during replays, in Settings or in the player
+- **Metronome** for swing tempo (in Settings), and each swing's own tempo measured from the video
 - **Key positions** in the player: jump to address, top, impact or finish
 - **Save** a swing during its replay; saved swings stay on the phone, no sign-in needed
 - Works with no internet after the first load
