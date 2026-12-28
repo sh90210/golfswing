@@ -3,7 +3,6 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const cloud = () => window.GS.cloud;
   const store = () => window.GS.store;
   const tracer = () => window.GS.tracer;
 
@@ -27,9 +26,7 @@
   const pTraceLabel = $('pTraceLabel');
 
   let rows = [];
-  let cloudProblem = false;
   let thumbUrls = {};
-  let thumbUrlsAt = 0;
   let current = -1;
   let detachTrace = null;
   let objectUrl = null;
@@ -102,22 +99,7 @@
       return;
     }
     local.forEach((r) => { if (r.thumb && !thumbUrls[r.thumb_path]) thumbUrls[r.thumb_path] = URL.createObjectURL(r.thumb); });
-    const oldCloud = cloud().signedIn ? rows.filter((r) => !r.local) : [];
-    setRows([...local, ...oldCloud]);
-    if (!cloud().signedIn) { cloudProblem = false; return; }
-    // Cloud swings arrive a moment later, and a problem there never hides the ones on the phone.
-    try {
-      const remote = await store().listCloud();
-      if (Date.now() - thumbUrlsAt > 30 * 60 * 1000 || remote.some((r) => r.thumb_path && !thumbUrls[r.thumb_path])) {
-        Object.assign(thumbUrls, await cloud().signUrls(remote.map((r) => r.thumb_path)));
-        thumbUrlsAt = Date.now();
-      }
-      cloudProblem = false;
-      setRows([...rows.filter((r) => r.local), ...remote]);
-    } catch (_) {
-      cloudProblem = true;
-      render();
-    }
+    setRows(local);
   }
 
   function setRows(next) {
@@ -161,7 +143,6 @@
     });
     const total = rows.reduce((s, r) => s + (Number(r.size_bytes) || 0), 0);
     frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB` }));
-    if (cloudProblem) frag.appendChild(el('p', { class: 'g-foot', text: 'Older cloud swings couldn\'t be loaded. Your free Supabase project may be paused; open supabase.com to restore it.' }));
     bodyEl.replaceChildren(frag);
   }
 

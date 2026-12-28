@@ -1,9 +1,7 @@
 // Saved swings live on this phone (IndexedDB): no sign-in, no internet.
-// Swings saved earlier to the cloud still show up in the gallery while signed in.
 (() => {
   'use strict';
 
-  const cloud = window.GS.cloud;
   let dbPromise = null;
   function db() {
     if (!dbPromise) {
@@ -39,7 +37,7 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
     const id = `local-${recordedAt.getTime()}-${Math.random().toString(36).slice(2, 8)}`;
     const row = {
-      id, local: true,
+      id,
       recorded_at: recordedAt.toISOString(),
       duration_ms: Math.round(durationMs),
       size_bytes: video.size + (thumb ? thumb.size : 0),
@@ -60,22 +58,15 @@
     const rows = await tx(['swings'], 'readonly', (t) => t.objectStore('swings').getAll());
     return rows.sort(newest);
   }
-  const listCloud = () => (cloud.signedIn ? cloud.listSwings() : Promise.resolve([]));
+
 
   async function getVideo(row) {
-    if (row.local) {
-      const blob = await tx(['videos'], 'readonly', (t) => t.objectStore('videos').get(row.id));
-      if (!blob) throw new Error('missing');
-      return blob;
-    }
-    const urls = await cloud.signUrls([row.video_path], 600);
-    const res = await fetch(urls[row.video_path]);
-    if (!res.ok) throw new Error('download');
-    return res.blob();
+    const blob = await tx(['videos'], 'readonly', (t) => t.objectStore('videos').get(row.id));
+    if (!blob) throw new Error('missing');
+    return blob;
   }
 
   async function updateSwing(row, patch) {
-    if (!row.local) return cloud.updateSwing(row.id, patch);
     await tx(['swings'], 'readwrite', (t) => {
       const s = t.objectStore('swings');
       const get = s.get(row.id);
@@ -84,12 +75,12 @@
   }
 
   async function deleteSwing(row) {
-    if (!row.local) return cloud.deleteSwing(row);
     await tx(['swings', 'videos'], 'readwrite', (t) => {
       t.objectStore('swings').delete(row.id);
       t.objectStore('videos').delete(row.id);
     });
   }
 
-  window.GS.store = { saveSwing, listLocal, listCloud, getVideo, updateSwing, deleteSwing, newest };
+  window.GS = window.GS || {};
+  window.GS.store = { saveSwing, listLocal, getVideo, updateSwing, deleteSwing, newest };
 })();

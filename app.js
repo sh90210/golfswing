@@ -1,7 +1,6 @@
 (() => {
   'use strict';
 
-  const cloud = window.GS.cloud;
   const store = window.GS.store;
   const watcher = window.GS.watcher;
   const tracer = window.GS.tracer;
@@ -666,13 +665,6 @@
     // Slow-mo speed only matters when slow-mo is on.
     const speedRow = document.querySelector('.seg[data-key=slowSpeed]').closest('.row');
     speedRow.style.opacity = settings.slowmo === 'off' ? '0.4' : '1';
-    renderAccount();
-  }
-
-  function renderAccount() {
-    const s = cloud.session;
-    $('accountLabel').textContent = s ? `Older cloud swings: ${s.user_name}` : 'Older cloud swings';
-    $('accountBtn').textContent = s ? 'Sign out' : 'Sign in';
   }
 
   document.querySelectorAll('.row[data-key]').forEach((row) => {
@@ -719,16 +711,6 @@
   });
 
 
-  $('accountBtn').addEventListener('click', async () => {
-    if (cloud.signedIn) {
-      await cloud.signOut();
-      renderAccount();
-      toast('Signed out');
-    } else {
-      cloud.signIn();
-    }
-  });
-
   $('resetBtn').addEventListener('click', () => {
     if (settings.quality !== DEFAULTS.quality || settings.fps !== DEFAULTS.fps) cameraDirty = true;
     settings = { ...DEFAULTS, facing: settings.facing };
@@ -751,20 +733,11 @@
   });
 
   // ---------- Boot ----------
-  const redirect = cloud.handleRedirect();
   applyMirror();
   renderSettings();
   updateSaveButton();
   startCamera();
   loadLatestThumb();
-  if (redirect) {
-    if (redirect.ok) {
-      toast(`Signed in as ${cloud.session.user_name}`, 'ok', 3000);
-      gallery.open();
-    } else {
-      toast(`Sign-in failed: ${redirect.message}`, 'err', 5000);
-    }
-  }
   updateTraceBtn();
   // Load the tracer in the background so it's ready for the first swing.
   setTimeout(() => {
