@@ -11,13 +11,29 @@
 
   window.addEventListener('popstate', (e) => {
     const depth = (e.state && e.state.depth) || 0;
-    while (open.length > depth) open.pop().close();
+    while (open.length > depth) shut(open.pop());
     if (depth > open.length) history.go(open.length - depth); // "forward" to a closed screen: go back
     settled();
   });
 
+  // Everything behind the open screen is switched off for the keyboard and screen readers.
+  const el = (id) => document.getElementById(id);
+  function guard() {
+    const names = open.map((o) => o.name);
+    el('stage').inert = names.includes('gallery') || names.includes('settings');
+    el('gallery').inert = names.includes('player');
+  }
+  function shut(screen) {
+    guard();
+    screen.close();
+    if (screen.from && screen.from.isConnected) screen.from.focus({ preventScroll: true });
+  }
+
   function push(name, close) {
-    open.push({ name, close });
+    const isScreen = name !== 'session'; // recording stays on the camera screen
+    open.push({ name, close, from: isScreen ? document.activeElement : null });
+    guard();
+    if (isScreen) { const first = el(name).querySelector('button'); if (first) first.focus({ preventScroll: true }); }
     history.pushState({ depth: open.length }, '');
   }
 
@@ -28,6 +44,7 @@
   function drop(name) {
     if (!open.length || open[open.length - 1].name !== name) return;
     open.pop();
+    guard();
     settling = new Promise((resolve) => { settled = resolve; setTimeout(resolve, 500); });
     history.back();
   }
