@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Golf Swing Beta</title>
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="vendor/fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="mirror">
+  <main id="stage">
+    <div id="view">
+      <video id="preview" autoplay playsinline muted></video>
+      <div id="swingCount" class="hidden" aria-label="Swings this session"></div>
+      <div class="top-right">
+        <button id="flipBtn" class="icon-btn" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2.2A1.8 1.8 0 0 0 13.7 4h-3.4a1.8 1.8 0 0 0-1.5.8L7.2 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15.5 12.5a3.5 3.5 0 0 1-6.2 2.2"/><path d="M8.5 13.5a3.5 3.5 0 0 1 6.2-2.2"/><path d="M14.7 9.2v2.1h-2.1"/><path d="M9.3 16.8v-2.1h2.1"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"/></svg></button>
+      </div>
+      <div id="progress"><div id="progressFill"></div></div>
+    </div>
+
+    <video id="playback" playsinline muted></video>
+    <canvas id="traceCanvas" aria-hidden="true"></canvas>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <div id="message" class="hidden">
+      <p id="messageText"></p>
+      <button id="retryBtn" class="text-btn">Enable camera</button>
+    </div>
+
+    <!-- One block, two faces: big words while you're at the ball, almost nothing during a replay. -->
+    <footer id="block">
+      <div id="status" class="say" aria-live="polite">Ready</div>
+      <p id="sub" class="sub"></p>
+      <div id="replayInfo">
+        <span id="replayCount"></span>
+        <span id="replayTempo"></span>
+        <div class="r-bar"><i id="replayFill"></i></div>
+      </div>
+      <div class="acts">
+        <button id="mainBtn">Start</button>
+        <button id="saveBtn">Save</button>
+        <button id="beepBtn" class="sq" aria-pressed="false" aria-label="Tempo beeper"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3h7l4 18h-15z"/><path d="M12 15.5 18.5 6"/><path d="M6 15.5h12"/></svg><span id="beepState">Off</span></button>
+        <button id="galleryBtn" class="sq" aria-label="Open saved swings"><img id="galleryThumb" alt="" class="hidden"><svg id="galleryIcon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg></button>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Saved swings -->
+  <section id="gallery" class="sheet hidden" aria-label="Saved swings">
+    <div class="sheet-header g-header">
+      <button id="galleryBack" class="text-btn back-btn" aria-label="Back to camera">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+        Camera
+      </button>
+      <h2>Swings</h2>
+      <span id="galleryCount" class="g-count"></span>
+    </div>
+    <div id="galleryBody" class="sheet-body"></div>
+  </section>
+
+  <!-- In-app player -->
+  <section id="player" class="hidden" aria-label="Swing player">
+    <div id="pView">
+      <video id="pVideo" playsinline muted></video>
+      <canvas id="pTrace" aria-hidden="true"></canvas>
+      <div id="pSpot" class="hidden"><strong id="pSpotName"></strong><span id="pSpotTime"></span></div>
+      <div id="pLoading" class="p-loading hidden">Loading…</div>
+    </div>
+    <div class="p-top">
+      <button id="pClose" class="round-btn" aria-label="Close and go back to swings">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <div id="pLabel"></div>
+      <button id="pDelete" class="round-btn danger" aria-label="Delete this swing">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+      </button>
+    </div>
+    <div class="p-panel">
+      <div class="p-scrub">
+        <span id="pTime">0:00</span>
+        <input id="pSeek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
+        <span id="pDur">0:00</span>
+      </div>
+      <div id="pStrip" class="p-strip">
+        <button data-k="address" aria-label="Pause at address"><canvas width="150" height="200"></canvas><span>Address</span></button>
+        <button data-k="top" aria-label="Pause at the top"><canvas width="150" height="200"></canvas><span>Top</span></button>
+        <button data-k="impact" aria-label="Pause at impact"><canvas width="150" height="200"></canvas><span>Impact</span></button>
+        <button data-k="finish" aria-label="Pause at the finish"><canvas width="150" height="200"></canvas><span>Finish</span></button>
+      </div>
+      <div class="p-tempo">
+        <strong id="pRatio">–</strong>
+        <span id="pTempoText"></span>
+        <button id="pTraceBtn" class="loop-btn on" aria-pressed="true" aria-label="Swing trace">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20c0-7 3-13 8-15"/><path d="M13 5c4 2 6 7 5 15"/></svg>
+          <span id="pTraceLabel">Trace</span>
+        </button>
+        <button id="pLoop" class="loop-btn on" aria-pressed="true" aria-label="Loop">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+          Loop
+        </button>
+      </div>
+      <div class="p-controls">
+        <div class="seg" id="pSpeed" role="group" aria-label="Playback speed">
+          <button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button>
+        </div>
+        <button id="pPlay" class="play-btn">Pause</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settings" class="sheet hidden" aria-label="Settings">
+    <div class="sheet-header">
+      <h2>Settings</h2>
+      <button id="closeSettings" class="text-btn">Done</button>
+    </div>
+    <div class="sheet-body">
+      <h3>Recording</h3>
+      <div class="group" id="triggerSeg">
+        <div class="row col">
+          <span class="label">Start recording</span>
+          <div class="seg" data-key="trigger">
+            <button data-v="auto">When I swing</button><button data-v="timer">After a countdown</button>
+          </div>
+        </div>
+      </div>
+      <p class="note">"When I swing" spots full swings by itself, practice swings included. Use the countdown for putts and short chips.</p>
+
+      <h3>Tempo beeper</h3>
+      <div class="group">
+        <div class="row">
+          <span class="label">Beep my tempo<small>Three tones: start back, start down, hit</small></span>
+          <label class="switch"><input type="checkbox" data-key="tempoOn" aria-label="Tempo beeper"><span></span></label>
+        </div>
+        <div class="row col">
+          <span class="label">Rhythm</span>
+          <div class="seg" data-key="tempoKind">
+            <button data-v="full">Full swing 3:1</button><button data-v="short">Short game 2:1</button>
+          </div>
+        </div>
+        <div class="row col">
+          <span class="label">Speed</span>
+          <div class="seg" data-key="tempoSpeed">
+            <button data-v="smooth">Smooth</button><button data-v="medium">Medium</button><button data-v="quick">Quick</button><button data-v="fast">Fast</button>
+          </div>
+        </div>
+        <div class="row" data-key="tempoPause" data-min="2" data-max="12" data-step="1" data-unit="s">
+          <span class="label">Rest between rounds</span>
+          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+        </div>
+        <div class="row">
+          <span id="tempoNote" class="label"></span>
+          <button id="listenBtn" class="pill-btn">Listen</button>
+        </div>
+      </div>
+      <p class="note">A quiet tick comes one second before the first tone. Turn your media volume up at the range.</p>
+
+      <h3>Timing</h3>
+      <div class="group">
+        <div class="row" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="s">
+          <span class="label">Countdown</span>
+          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+        </div>
+        <div class="row" data-key="record" data-min="1" data-max="10" data-step="0.5" data-unit="s">
+          <span class="label">Clip length</span>
+          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+        </div>
+        <div class="row" data-key="replays" data-min="1" data-max="5" data-step="1" data-unit="×">
+          <span class="label">Replays</span>
+          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+        </div>
+        <div class="row" data-key="gap" data-min="0" data-max="5" data-step="0.5" data-unit="s">
+          <span class="label">Pause between replays</span>
+          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+        </div>
+      </div>
+
+      <h3>Slow motion</h3>
+      <div class="group">
+        <div class="row col">
+          <span class="label">Slow-mo replays</span>
+          <div class="seg" data-key="slowmo">
+            <button data-v="off">Off</button><button data-v="last">Last replay</button><button data-v="all">All</button>
+          </div>
+        </div>
+        <div class="row col">
+          <span class="label">Slow-mo speed</span>
+          <div class="seg" data-key="slowSpeed">
+            <button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="0.75">¾×</button>
+          </div>
+        </div>
+      </div>
+
+      <h3>Camera</h3>
+      <div class="group">
+        <div class="row col">
+          <span class="label">Video quality</span>
+          <div class="seg" data-key="quality">
+            <button data-v="480">480p</button><button data-v="720">720p</button><button data-v="1080">1080p</button>
+          </div>
+        </div>
+        <div class="row col">
+          <span class="label">Frame rate</span>
+          <div class="seg" data-key="fps">
+            <button data-v="30">30 fps</button><button data-v="60">60 fps</button>
+          </div>
+        </div>
+      </div>
+      <p class="note">Every swing gets a club-head trace automatically. 60 fps gives a smoother, more accurate trace. Film from behind (down the line) with your whole body and club in the frame.</p>
+      <p id="camInfo" class="note"></p>
+
+      <h3>Other</h3>
+      <div class="group">
+        <div class="row">
+          <span class="label">Club-head trace on replays</span>
+          <label class="switch"><input type="checkbox" data-key="traceOn" aria-label="Club-head trace on replays"><span></span></label>
+        </div>
+        <div class="row">
+          <span class="label">Mirror front camera</span>
+          <label class="switch"><input type="checkbox" data-key="mirror" aria-label="Mirror video"><span></span></label>
+        </div>
+        <div class="row">
+          <span class="label">Ready and countdown beeps</span>
+          <label class="switch"><input type="checkbox" data-key="beeps" aria-label="Countdown beeps"><span></span></label>
+        </div>
+      </div>
+
+      <button id="resetBtn" class="reset-btn">Reset settings to defaults</button>
+      <p class="note">Everything stays on this phone. An unsaved swing is replaced by the next one. Clearing Chrome's data for this app deletes your saved swings.</p>
+    </div>
+  </section>
+
+  <script src="vendor/mp4-muxer.js"></script>
+  <script src="store.js"></script>
+  <script src="detector.js"></script>
+  <script src="watcher.js"></script>
+  <script src="beeper.js"></script>
+  <script src="timing.js"></script>
+  <script src="tracer.js"></script>
+  <script src="gallery.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
