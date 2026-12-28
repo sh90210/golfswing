@@ -1,7 +1,7 @@
 // Offline cache for the app. Bump VERSION when app files change,
 // and MODELS only when something in vendor/ changes (it's a big download).
-const VERSION = 'v12';
-const MODELS = 'm1';
+const VERSION = 'v13';
+const MODELS = 'm2';
 // Other apps share this web address, so only ever touch caches that belong to this one.
 const SCOPE = new URL(self.registration.scope).pathname;
 const PREFIX = `golfswing@${SCOPE}:`;
@@ -19,7 +19,7 @@ const FILES = [
   './nav.js',
   './metronome.js',
   './timing.js',
-  './tracer.js',
+  './analyzer.js',
   './gallery.js',
   './vendor/mp4-muxer.js',
   './vendor/fonts/nunito.woff2',
@@ -32,7 +32,6 @@ const MODEL_FILES = [
   './vendor/mediapipe/vision_wasm_internal.js',
   './vendor/mediapipe/vision_wasm_internal.wasm',
   './vendor/mediapipe/pose_landmarker_lite.task',
-  './vendor/mediapipe/pose_landmarker_full.task',
 ];
 
 async function cacheModels() {

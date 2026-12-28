@@ -4,7 +4,7 @@
 
   const $ = (id) => document.getElementById(id);
   const store = () => window.GS.store;
-  const tracer = () => window.GS.tracer;
+  const analyzer = () => window.GS.analyzer;
   const nav = () => window.GS.nav;
 
   const galleryEl = $('gallery');
@@ -13,7 +13,6 @@
 
   const playerEl = $('player');
   const pVideo = $('pVideo');
-  const pTrace = $('pTrace');
   const pLabel = $('pLabel');
   const pDelete = $('pDelete');
   const pPlay = $('pPlay');
@@ -23,27 +22,24 @@
   const pDur = $('pDur');
   const pLoading = $('pLoading');
   const pSpeed = $('pSpeed');
-  const pTraceBtn = $('pTraceBtn');
-  const pTraceLabel = $('pTraceLabel');
   const pStrip = $('pStrip');
-  const pSpot = $('pSpot');
+  const pTempo = $('pTempo');
   const SPOTS = [...pStrip.querySelectorAll('button')];
 
   let rows = [];
   let thumbUrls = {};
   let current = -1;
-  let detachTrace = null;
   let objectUrl = null;
   let rate = 1;
   let loop = true;
   let duration = 0;
   let deleteArmed = null;
   let loadToken = 0;
-  let getSettings = () => ({ traceOn: true, mirror: true });
+  let getSettings = () => ({ mirror: true });
   let setSetting = () => {};
   let onChanged = () => {};
   let onClosed = () => {};
-  let tracing = null; // { row, progress } while a saved swing is being traced
+  let measuring = null;      // the saved swing being measured right now
   const mirrored = (r) => (r.facing || 'user') !== 'environment' && !!getSettings().mirror;
 
   // ---------- Dates ----------
@@ -154,7 +150,6 @@
   }
 
   // ---------- Player ----------
-  let blobForTrace = null;
   async function play(index) {
     if (index < 0 || index >= rows.length) return;
     current = index;
@@ -166,8 +161,7 @@
     playerEl.classList.toggle('mirror', mirrored(r));
     disarmDelete();
     const d = new Date(r.recorded_at);
-    pLabel.textContent = `${dayTitle(d)} · ${timeLabel(d)}`;
-    stopTrace();
+    pLabel.textContent = dayKey(d) === dayKey(new Date()) ? timeLabel(d) : `${dayTitle(d)}, ${timeLabel(d)}`;
     pVideo.pause();
     pVideo.removeAttribute('src');
     pLoading.classList.remove('hidden');
@@ -176,9 +170,9 @@
     pTime.textContent = '0:00';
     pSeek.value = 0;
 
+    let blob;
     try {
-      const blob = await store().getVideo(r);
-      blobForTrace = blob;
+      blob = await store().getVideo(r);
       if (token !== loadToken) return;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       objectUrl = URL.createObjectURL(blob);
@@ -196,13 +190,10 @@
     pVideo.loop = loop;
     pVideo.playbackRate = rate;
     pVideo.defaultPlaybackRate = rate;
-    startTrace(r);
     renderTempo(r);
     showSpot(null);
-    drawSpots(r, token);
     try { await pVideo.play(); } catch (_) {}
-    // Swings saved before the new tracer (or without a trace) get traced now, once.
-    if (!(r.trace && r.trace.v === 5) && !r.traceFailed) retrace(r, blobForTrace);
+    if (!r.timing && !r.noTiming) measureSaved(r, blob); // wasn't measured before it was saved
     pVideo.playbackRate = rate;
     updatePlayIcon();
   }
@@ -231,52 +222,19 @@
     pDur.textContent = fmt(duration);
   }
 
-  function startTrace(r) {
-    stopTrace();
-    if (r && r.trace && r.trace.v === 5 && getSettings().traceOn) detachTrace = tracer().attach(pTrace, pVideo, r.trace);
-    updateTraceLabel();
-  }
-  function stopTrace() { if (detachTrace) { detachTrace(); detachTrace = null; } }
-
-  function updateTraceLabel() {
-    const on = !!getSettings().traceOn;
-    pTraceBtn.classList.toggle('on', on);
-    pTraceBtn.setAttribute('aria-pressed', String(on));
-    const r = rows[current];
-    if (tracing && r && tracing.row === r) pTraceLabel.textContent = `Tracing ${Math.round(tracing.progress * 100)}%`;
-    else if (r && r.traceFailed) pTraceLabel.textContent = r.traceError || 'No trace';
-    else pTraceLabel.textContent = on ? 'Trace on' : 'Trace off';
-  }
-
-  pTraceBtn.addEventListener('click', () => {
-    setSetting('traceOn', !getSettings().traceOn);
-    startTrace(rows[current]);
-  });
-
-  async function retrace(r, blob) {
-    if (!blob || tracing) return;
-    tracing = { row: r, progress: 0 };
-    updateTraceLabel();
+  async function measureSaved(r, blob) {
+    if (measuring) return;
+    measuring = r;
     renderTempo(r);
+    const open = () => rows[current] === r && !playerEl.classList.contains('hidden');
     try {
-      const trace = await tracer().analyzeClip(blob, {
-        fps: 30,
-        durationSec: (r.duration_ms || 4000) / 1000,
-        onTiming: (timing) => { r.timing = timing; store().updateSwing(r, { timing }).catch(() => {}); },
-        onProgress: (p) => { if (tracing) { tracing.progress = p; updateTraceLabel(); } },
-        isCancelled: () => playerEl.classList.contains('hidden'),
-      });
-      if (trace) {
-        r.trace = trace;
-        store().updateSwing(r, { trace }).catch(() => {});
-      } else if (!playerEl.classList.contains('hidden')) { r.traceFailed = true; r.traceError = tracer().lastError; }
-    } catch (_) {
-      r.traceFailed = true;
-      r.traceError = 'Tracer didn\'t load';
-    } finally {
-      tracing = null;
-      if (rows[current] === r && !playerEl.classList.contains('hidden')) { startTrace(r); renderTempo(r); drawSpots(r, loadToken); }
-    }
+      const timing = await analyzer().measureClip(blob, { durationSec: (r.duration_ms || 4000) / 1000, isCancelled: () => !open() });
+      if (timing) { r.timing = timing; store().updateSwing(r, { timing }).catch(() => {}); }
+      else if (open()) r.noTiming = true;
+    } catch (_) { r.noTiming = true; }
+    measuring = null;
+    if (open()) renderTempo(r);
+    else if (!playerEl.classList.contains('hidden')) play(current); // moved to another swing meanwhile
   }
 
   // ---------- Key positions and tempo ----------
@@ -289,41 +247,13 @@
 
   function renderTempo(r) {
     const t = r.timing;
-    $('pRatio').textContent = t ? t.ratio.toFixed(1) : '–';
-    $('pTempoText').textContent = t ? `Back ${t.back.toFixed(2)} s\nDown ${t.down.toFixed(2)} s` : tracing ? 'Measuring tempo…' : 'No tempo for this one';
-    SPOTS.forEach((b) => { b.disabled = !t; });
-  }
-
-  // Little pictures of the four positions, taken from the clip itself.
-  async function drawSpots(r, token) {
-    SPOTS.forEach((b) => { const c = b.querySelector('canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); });
-    const times = spotTimes(r);
-    if (!times || !objectUrl) return;
-    const v = document.createElement('video');
-    v.muted = true; v.playsInline = true; v.preload = 'auto';
-    v.src = objectUrl;
-    await waitFor(v, 'loadeddata', 5000);
-    for (const b of SPOTS) {
-      if (token !== loadToken) break;
-      const seeked = waitFor(v, 'seeked', 2000);
-      v.currentTime = Math.max(0.001, times[b.dataset.k]);
-      await seeked;
-      if (token !== loadToken || !v.videoWidth) break;
-      const c = b.querySelector('canvas');
-      const s = Math.max(c.width / v.videoWidth, c.height / v.videoHeight);
-      const w = v.videoWidth * s, h = v.videoHeight * s;
-      c.getContext('2d').drawImage(v, (c.width - w) / 2, (c.height - h) / 2, w, h);
-    }
-    v.removeAttribute('src'); v.load();
+    pTempo.textContent = t ? `Tempo ${t.ratio.toFixed(1)}` : measuring === r ? 'Measuring…' : '';
+    pTempo.classList.toggle('hidden', !pTempo.textContent);
+    pStrip.classList.toggle('hidden', !t);
   }
 
   function showSpot(k) {
     SPOTS.forEach((b) => b.classList.toggle('on', b.dataset.k === k));
-    pSpot.classList.toggle('hidden', !k);
-    const t = rows[current] && rows[current].timing;
-    if (!k || !t) return;
-    $('pSpotName').textContent = k;
-    $('pSpotTime').textContent = { address: '', top: `${t.back.toFixed(2)} s back`, impact: `${t.down.toFixed(2)} s down`, finish: '' }[k];
   }
 
   pStrip.addEventListener('click', (e) => {
@@ -337,7 +267,6 @@
 
   function closePlayer() {
     loadToken++;
-    stopTrace();
     pVideo.pause();
     pVideo.removeAttribute('src');
     pVideo.load();
@@ -348,7 +277,8 @@
 
   function updatePlayIcon() {
     const paused = pVideo.paused;
-    pPlay.textContent = paused ? 'Play' : 'Pause';
+    pPlay.classList.toggle('paused', paused);
+    pPlay.setAttribute('aria-label', paused ? 'Play' : 'Pause');
     if (!paused) showSpot(null);
   }
 
@@ -376,11 +306,12 @@
   });
   pSeek.addEventListener('change', () => { seeking = false; });
 
-  pSpeed.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    rate = Number(b.dataset.v);
-    pSpeed.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  // Each tap: normal, half, quarter speed.
+  const RATES = [1, 0.5, 0.25];
+  pSpeed.addEventListener('click', () => {
+    rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+    $('pSpeedLabel').textContent = { 1: '1× speed', 0.5: '½× speed', 0.25: '¼× speed' }[rate];
+    pSpeed.classList.toggle('on', rate !== 1);
     pVideo.defaultPlaybackRate = rate;
     pVideo.playbackRate = rate;
   });
@@ -441,7 +372,7 @@
   let touchX = null, touchY = null;
   playerEl.addEventListener('touchstart', (e) => {
     swiped = false;
-    if (e.target.closest('.p-panel')) { touchX = null; return; }
+    if (e.target.closest('.p-bottom, .p-top')) { touchX = null; return; }
     touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
   }, { passive: true });
   playerEl.addEventListener('touchend', (e) => {

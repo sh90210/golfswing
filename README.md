@@ -8,7 +8,6 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 - Front or back camera (button at the top right); front camera lets you watch the replay from where you stand
 - Countdown beeps so you know when recording starts
 - Optional slow-motion replays (last replay or all, at ¼×, ½× or ¾×)
-- **Club-head trace**, worked out automatically after every swing: red on the backswing, green on the downswing. Toggle it during replays, in Settings or in the player
 - **Metronome** (30-200 BPM), and each swing's own tempo measured from the video
 - **Key positions** in the player: jump to address, top, impact or finish
 - **Save** a swing during its replay; saved swings stay on the phone, no sign-in needed
@@ -21,12 +20,7 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 
 - Plain HTML/CSS/JavaScript, no build step. Hosted on GitHub Pages from `main`.
 - `app.js`: camera, record/replay loop, settings
-- `tracer.js`: club-head tracer. After recording, the clip is played through once at half speed.
-  MediaPipe Pose (hidden, bundled with the app) finds the hands and the swing timing.
-  The camera must be still: a median background is subtracted, the thick part (the golfer) is
-  removed, and the far end of the thin piece reaching out from the hands is the club head.
-  A dynamic-programming pass picks one sighting per frame, anchored at the address position at
-  impact, with the backswing path guiding the downswing where the club is a blur.
+- `analyzer.js`: finds the hands in a finished clip (MediaPipe Pose, bundled) so `timing.js` can measure the tempo; also makes thumbnails
 - `metronome.js`: the metronome
 - `nav.js`: makes the phone's Back button step back inside the app
 - `timing.js`: start, top and impact from the hand positions, for the tempo number and key positions
