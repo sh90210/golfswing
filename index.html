@@ -24,6 +24,7 @@
       <span id="status" class="chip hidden" role="status"></span>
       <span id="tempoChip" class="chip hidden"></span>
     </div>
+    <button id="flipBtn" class="round-btn only-idle" aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2.2A1.8 1.8 0 0 0 13.7 4h-3.4a1.8 1.8 0 0 0-1.5.8L7.2 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15.5 12.5a3.5 3.5 0 0 1-6.2 2.2"/><path d="M8.5 13.5a3.5 3.5 0 0 1 6.2-2.2"/><path d="M14.7 9.2v2.1h-2.1"/><path d="M9.3 16.8v-2.1h2.1"/></svg></button>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -40,7 +41,9 @@
         <span>swings</span>
       </button>
       <button id="saveBtn" class="d-side"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg><span id="saveCaption">save</span></button>
-      <button id="mainBtn" aria-label="Record"><i></i></button>
+      <button id="metBtn" class="d-side" aria-pressed="false" aria-label="Metronome"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 3.500h7l4 17h-15z"/><path class="arm" d="M12 16 17.500 6"/></svg><span id="metLabel">60 bpm</span></button>
+      <button id="mainBtn" aria-label="Record"><i></i><b id="mainMode" aria-hidden="true"></b></button>
+      <button id="modeBtn" class="d-side only-idle"><svg class="m-auto" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.500V6a2 2 0 0 1 2-2h2.500M15.500 4H18a2 2 0 0 1 2 2v2.500M20 15.500V18a2 2 0 0 1-2 2h-2.500M8.500 20H6a2 2 0 0 1-2-2v-2.500"/><circle cx="12" cy="12" r="3.200" fill="currentColor"/></svg><svg class="m-timer" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.500" r="7.500"/><path d="M12 13.500V9.500M9.500 2.500h5"/></svg><span id="modeLabel">auto</span></button>
       <button id="settingsBtn" class="d-side only-idle"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h8M17 7.500h3M4 16.500h3M12 16.500h8"/><circle cx="14.500" cy="7.500" r="2.500"/><circle cx="9.500" cy="16.500" r="2.500"/></svg><span>settings</span></button>
       <button id="traceBtn" class="d-side only-replay" aria-pressed="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18C5 9 10 5 19 5"/><circle cx="19" cy="5" r="1.800" fill="currentColor"/></svg><span>trace</span></button>
     </nav>
@@ -49,10 +52,7 @@
   <!-- Saved swings -->
   <section id="gallery" class="sheet hidden" aria-label="Saved swings">
     <div class="sheet-header g-header">
-      <button id="galleryBack" class="text-btn back-btn" aria-label="Back to camera">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
-        Camera
-      </button>
+      <button id="galleryBack" class="back-btn" aria-label="Back to camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
       <h2>Swings</h2>
       <span id="galleryCount" class="g-count"></span>
     </div>
@@ -112,8 +112,8 @@
   <!-- Settings -->
   <section id="settings" class="sheet hidden" aria-label="Settings">
     <div class="sheet-header">
+      <button id="closeSettings" class="back-btn" aria-label="Back to camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
       <h2>Settings</h2>
-      <button id="closeSettings" class="text-btn">Done</button>
     </div>
     <div class="sheet-body">
       <h3>Recording</h3>
@@ -130,31 +130,18 @@
       <h3>Metronome</h3>
       <div class="group">
         <div class="row">
-          <span class="label">Play while I swing<small>Three tones: start back, start down, hit</small></span>
-          <label class="switch"><input type="checkbox" data-key="tempoOn" aria-label="Metronome"><span></span></label>
+          <span class="label">Metronome</span>
+          <label class="switch"><input type="checkbox" id="metSwitch" aria-label="Metronome"><span></span></label>
         </div>
         <div class="row col">
-          <span class="label">Rhythm</span>
-          <div class="seg" data-key="tempoKind">
-            <button data-v="full">Full swing 3:1</button><button data-v="short">Short game 2:1</button>
+          <div class="bpm">
+            <button id="bpmDec" class="bpm-step" aria-label="Slower">−</button>
+            <div><strong id="bpmVal">60</strong> BPM</div>
+            <button id="bpmInc" class="bpm-step" aria-label="Faster">+</button>
           </div>
-        </div>
-        <div class="row col">
-          <span class="label">Speed</span>
-          <div class="seg" data-key="tempoSpeed">
-            <button data-v="smooth">Smooth</button><button data-v="medium">Medium</button><button data-v="quick">Quick</button><button data-v="fast">Fast</button>
-          </div>
-        </div>
-        <div class="row" data-key="tempoPause" data-min="2" data-max="12" data-step="1" data-unit="s">
-          <span class="label">Rest between rounds</span>
-          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
-        </div>
-        <div class="row">
-          <span id="tempoNote" class="label"></span>
-          <button id="listenBtn" class="pill-btn">Listen</button>
+          <input id="bpmRange" type="range" min="30" max="200" step="1" aria-label="Beats per minute">
         </div>
       </div>
-      <p class="note">A quiet tick comes one second before the first tone. Turn your media volume up at the range.</p>
 
       <h3>Timing</h3>
       <div class="group">
@@ -194,12 +181,6 @@
 
       <h3>Camera</h3>
       <div class="group">
-        <div class="row col">
-          <span class="label">Camera</span>
-          <div class="seg" data-key="facing">
-            <button data-v="user">Front</button><button data-v="environment">Back</button>
-          </div>
-        </div>
         <div class="row col">
           <span class="label">Video quality</span>
           <div class="seg" data-key="quality">
@@ -241,7 +222,8 @@
   <script src="store.js"></script>
   <script src="detector.js"></script>
   <script src="watcher.js"></script>
-  <script src="beeper.js"></script>
+  <script src="nav.js"></script>
+  <script src="metronome.js"></script>
   <script src="timing.js"></script>
   <script src="tracer.js"></script>
   <script src="gallery.js"></script>
