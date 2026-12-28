@@ -5,7 +5,7 @@
   const watcher = window.GS.watcher;
   const metronome = window.GS.metronome;
   const nav = window.GS.nav;
-  const tracer = window.GS.tracer;
+  const analyzer = window.GS.analyzer;
   const gallery = window.GS.gallery;
 
   // ---------- Settings ----------
@@ -22,7 +22,6 @@
     mirror: true,
     beeps: true,
     bpm: 60,            // metronome speed
-    traceOn: true,      // show the club-head trace on replays
     facing: 'user',     // 'user' = front camera, 'environment' = back camera
   };
   const STORE_KEY = 'golfswing.settings.v3';
@@ -52,12 +51,10 @@
   const body = document.body;
   const preview = $('preview');
   const playback = $('playback');
-  const traceCanvas = $('traceCanvas');
   const statusEl = $('status');
   const countdownEl = $('countdown');
   const tempoChip = $('tempoChip');
   const saveCaption = $('saveCaption');
-  const traceBtn = $('traceBtn');
   const flipBtn = $('flipBtn');
   const metBtn = $('metBtn');
   const modeBtn = $('modeBtn');
@@ -82,8 +79,7 @@
   let wakeLock = null;
   let audioCtx = null;
   let swingCount = 0;
-  let clip = null;         // latest recording: { blob, url, sample, trace, tracing, recordedAt, durationMs, facing, saved, row }
-  let detachTrace = null;
+  let clip = null;         // latest recording: { blob, url, sample, timing, measuring, recordedAt, durationMs, facing, saved, row }
 
   // ---------- Helpers ----------
   // One small label at the top. Empty = nothing on the picture.
@@ -266,8 +262,8 @@
       };
       rec.onstart = async () => {
         startedAt = performance.now();
-        // Grab a few frames for the thumbnail (cheap). The trace is worked out after recording.
-        sampler = tracer.startSampler(preview, startedAt);
+        // Grab a few frames for the thumbnail (cheap).
+        sampler = analyzer.startSampler(preview, startedAt);
         const ms = settings.record * 1000;
         progressFill.classList.remove('run');
         void progressFill.offsetWidth; // restart animation
@@ -310,102 +306,42 @@
     });
   }
 
-  function stopTrace() { if (detachTrace) { detachTrace(); detachTrace = null; } }
-
-  // Show the trace on the replay screen if it's ready and switched on.
-  function showTrace() {
-    stopTrace();
-    if (clip && clip.trace && settings.traceOn && body.classList.contains('replaying')) {
-      detachTrace = tracer.attach(traceCanvas, playback, clip.trace);
-    }
-  }
-
   function updateReplayInfo() {
-    traceBtn.classList.toggle('on', !!settings.traceOn);
-    traceBtn.setAttribute('aria-pressed', String(!!settings.traceOn));
-    let text = '';
-    if (clip && body.classList.contains('replaying')) {
-      if (clip.timing) text = `Tempo ${clip.timing.ratio.toFixed(1)}`;
-      else if (clip.tracing) text = `Tracing ${Math.round((clip.progress || 0) * 100)}%`;
-      else if (clip.traceDone && !clip.trace && settings.traceOn) text = clip.traceError || 'No trace';
-    }
+    const t = clip && body.classList.contains('replaying') && clip.timing;
+    const text = t ? `Tempo ${t.ratio.toFixed(1)}` : '';
     tempoChip.textContent = text;
     tempoChip.classList.toggle('hidden', !text);
   }
 
-  traceBtn.addEventListener('click', () => {
-    settings.traceOn = !settings.traceOn;
-    saveSettings();
-    updateReplayInfo();
-    showTrace();
-  });
-
-  // Work out the club-head trace for a clip, frame by frame, in the background.
-  let tracerWarned = false;
-  function traceClip(c) {
-    c.tracing = true;
-    c.progress = 0;
-    updateReplayInfo();
-    const fps = (() => {
-      const tr = stream && stream.getVideoTracks()[0];
-      const fr = tr && tr.getSettings ? tr.getSettings().frameRate : 0;
-      return fr || Number(settings.fps) || 30;
-    })();
-    c.tracePromise = tracer.analyzeClip(c.blob, {
-      fps,
-      durationSec: c.durationMs / 1000,
-      onTiming: (t) => { c.timing = t; if (clip === c) updateReplayInfo(); },
-      onProgress: (p) => { c.progress = p; if (clip === c) updateReplayInfo(); },
-      isCancelled: () => c.cancelled,
-    }).then((trace) => {
-      c.trace = trace || null;
-      if (!trace) c.traceError = tracer.lastError;
-    }).catch(() => {
-      c.trace = null;
-      if (!tracerWarned) {
-        tracerWarned = true;
-        toast('Couldn\'t load the swing tracer. Connect to the internet once and reopen the app.', 'err', 4000);
-      }
-    }).finally(async () => {
-      c.tracing = false;
-      c.traceDone = true;
-      if (clip === c) { updateReplayInfo(); showTrace(); }
-      // If the swing was already saved, add its trace now.
-      if (c.row) await saveFindings(c, c.row);
-    });
+  // Measure the swing's tempo in the background while it replays.
+  async function measure(c) {
+    c.measuring = true;
+    try {
+      c.timing = await analyzer.measureClip(c.blob, { durationSec: c.durationMs / 1000, isCancelled: () => c.cancelled });
+    } catch (_) { c.timing = null; }
+    c.measuring = false;
+    if (clip === c) updateReplayInfo();
+    if (c.row && c.timing) saveTiming(c, c.row); // it was saved before we finished
   }
-
-  // Trace and timing often finish after the swing was saved.
-  async function saveFindings(c, row) {
-    const patch = { trace: c.trace || null, timing: c.timing || null };
-    Object.assign(row, patch);
-    try { await store.updateSwing(row, patch); } catch (_) {}
+  async function saveTiming(c, row) {
+    row.timing = c.timing;
+    try { await store.updateSwing(row, { timing: c.timing }); } catch (_) {}
   }
 
   async function replayClip(c, s) {
     setMode('replaying');
     updateSaveButton();
     updateReplayInfo();
-    showTrace();
     const n = settings.replays;
-    // Play the set number of replays. If the trace is still being worked out, keep
-    // replaying until it's ready (up to ~25 s), so at least one replay shows it.
-    const waitUntil = performance.now() + 25000;
-    for (let i = 1; !s.cancelled; i++) {
-      const withTrace = !!(c.trace && settings.traceOn);
+    for (let i = 1; i <= n && !s.cancelled; i++) {
       const slow = settings.slowmo === 'all' || (settings.slowmo === 'last' && i === n);
       const rate = slow ? Number(settings.slowSpeed) : 1;
-      setStatus(i <= n ? `Replay ${i} of ${n}${slow ? ', ' + formatRate(rate) : ''}` : (c.tracing ? 'Replay, tracing…' : 'Replay with trace'));
+      setStatus(`Replay ${i} of ${n}${slow ? ', ' + formatRate(rate) : ''}`);
       await playOnce(c.url, rate, s);
-      if (s.cancelled) break;
-      if (i >= n) {
-        const stillTracing = c.tracing && performance.now() < waitUntil;
-        const traceJustArrived = !withTrace && c.trace && settings.traceOn;
-        if (!stillTracing && !traceJustArrived) break;
-      }
-      if (settings.gap > 0) await sleep(settings.gap * 1000, s);
+      if (settings.gap > 0 && !s.cancelled) await sleep(settings.gap * 1000, s);
     }
-    stopTrace();
+    // Spotting the next swing needs the whole phone. A saved swing is measured when it's opened.
+    if (!s.cancelled && c.measuring) c.cancelled = true;
     setMode('idle');
     updateReplayInfo();
   }
@@ -535,7 +471,7 @@
     nav.push('session', stopSession); // the phone's Back button stops recording
     ensureAudio();
     requestWakeLock();
-    if (!tracer.ready) tracer.prepare().catch(() => {});
+    if (!analyzer.ready) analyzer.prepare().catch(() => {});
     const s = { cancelled: false, wakers: new Set() };
     session = s;
     body.classList.add('running');
@@ -550,7 +486,7 @@
         if (!rec) continue;
         swingCount++;
         setClip(rec);
-        traceClip(clip);
+        measure(clip);
         beep(660, 0.12, 0.25);
         await replayClip(clip, s);
         continue;
@@ -565,11 +501,11 @@
       beep(1320, 0.3, 0.45);
       const rec = await recordClip(s);
       setMode('idle');
-      if (s.cancelled) { if (rec) { setClip(rec); traceClip(clip); } break; }
+      if (s.cancelled) { if (rec) { setClip(rec); measure(clip); } break; }
 
       if (!rec) { setStatus('Didn\'t record, trying again'); await sleep(1000, s); continue; }
       setClip(rec);
-      traceClip(clip);
+      measure(clip);
       beep(660, 0.12, 0.25);
       await replayClip(clip, s);
     }
@@ -577,7 +513,7 @@
 
   function setClip(rec) {
     if (clip && clip.url) URL.revokeObjectURL(clip.url);
-    if (clip && clip.tracing && !clip.saved && !clip.saving) clip.cancelled = true; // nobody will see it
+    if (clip && clip.measuring && !clip.saved && !clip.saving) clip.cancelled = true; // nobody will see it
     clip = { ...rec, url: URL.createObjectURL(rec.blob), saved: false, saving: false };
     updateSaveButton();
   }
@@ -591,7 +527,6 @@
     if (recorder && recorder.state !== 'inactive') { try { recorder.stop(); } catch (_) {} }
     if (sampler) { sampler.cancel(); sampler = null; }
     playback.pause();
-    stopTrace();
     progressFill.classList.remove('run');
     setMode('idle');
     session = null;
@@ -628,21 +563,19 @@
     c.saving = true;
     updateSaveButton();
     try {
-      const thumb = await tracer.makeThumbnail(c.sample, c.trace, true);
-      const usedTrace = c.trace || null;
+      const thumb = await analyzer.makeThumbnail(c.sample, c.timing);
+      const had = c.timing || null;
       const row = await store.saveSwing({
         video: c.blob,
         thumb,
         recordedAt: c.recordedAt,
         durationMs: c.durationMs,
-        trace: usedTrace,
         facing: c.facing,
-        timing: c.timing || null,
+        timing: had,
       });
       c.row = row;
       c.saved = true;
-      // Finished while we were saving? Add it now. Otherwise traceClip() does when it's ready.
-      if (c.traceDone && !usedTrace) saveFindings(c, row);
+      if (c.timing && !had) saveTiming(c, row); // finished while we were saving
       const localThumb = thumb ? URL.createObjectURL(thumb) : null;
       gallery.addSaved(row, localThumb);
       setGalleryThumb(localThumb, true, c.facing);
@@ -818,10 +751,10 @@
   startCamera();
   loadLatestThumb();
   updateReplayInfo();
-  // Load the tracer in the background so it's ready for the first swing.
+  // Load the body tracker in the background so it's ready for the first swing.
   setTimeout(() => {
     if (autoMode()) watcher.prepare().catch(() => {});
-    tracer.prepare().catch(() => {});
+    analyzer.prepare().catch(() => {});
   }, 1500);
 
   if ('serviceWorker' in navigator) {

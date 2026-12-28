@@ -36,12 +36,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
 /* ---------- Camera screen ---------- */
 #stage { position: fixed; inset: 0; background: #000; }
 #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
-#traceCanvas, #pTrace { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-body.mirror #stage video, body.mirror #traceCanvas,
-#player.mirror #pVideo, #player.mirror #pTrace, #player.mirror .p-strip canvas,
+body.mirror #stage video, #player.mirror #pVideo,
 .thumb.mirror img, #galleryBtn.mirror img { transform: scaleX(-1); }
-#playback, #traceCanvas { visibility: hidden; }
-body.replaying #playback, body.replaying #traceCanvas { visibility: visible; }
+#playback { visibility: hidden; }
+body.replaying #playback { visibility: visible; }
 body.replaying #preview { visibility: hidden; }
 
 #progress { position: absolute; left: 0; right: 0; top: 0; height: calc(6px + var(--safe-top)); padding-top: var(--safe-top); opacity: 0; z-index: 3; }
@@ -97,20 +95,18 @@ body.running #mainMode { display: none; }
 #mainBtn:disabled { opacity: .4; }
 body.running #mainBtn i { width: 30px; height: 30px; border-radius: 8px; }
 
-#saveBtn, .only-replay { display: none; }
+#saveBtn { display: none; }
 body.running .only-idle { display: none; }
 body.running #dock { grid-template-columns: 84px 80px 84px; }
 body.running #mainBtn { grid-column: 2; }
 /* Waiting for a swing: just Stop and the metronome, each in its own small circle. */
-body.running:not(.replaying) #dock { background: none; }
-body.running:not(.replaying) #mainBtn { background: rgba(29,33,28,.94); box-shadow: 0 0 0 8px rgba(29,33,28,.94); }
+body.running #dock { background: none; }
+body.running #mainBtn { background: rgba(29,33,28,.94); box-shadow: 0 0 0 8px rgba(29,33,28,.94); }
 body.running:not(.replaying) #metBtn { grid-column: 1; width: 72px; margin-right: 24px; border-radius: 36px; background: rgba(29,33,28,.94); }
-/* Replay */
+/* Replay: the same two circles, with Save where the metronome was. */
 body.replaying #metBtn { display: none; }
-body.replaying #saveBtn, body.replaying .only-replay { display: flex; }
 #saveBtn { grid-column: 1; }
-#traceBtn { grid-column: 3; color: #c3c8be; }
-#traceBtn.on { color: var(--accent); }
+body.replaying #saveBtn { display: flex; width: 72px; margin-right: 24px; border-radius: 36px; background: rgba(29,33,28,.94); }
 #saveBtn.done { color: var(--accent); }
 /* Stopped before saving: offer the last swing just above the bar. */
 body.has-clip:not(.running) #saveBtn {
@@ -264,38 +260,30 @@ body.has-clip:not(.running) #saveBtn {
 .pill-btn { flex: none; background: var(--accent); color: var(--ink); font-weight: 700; font-size: 16px; height: 44px; padding: 0 20px; border-radius: 22px; }
 .seg button { font-weight: 600; }
 
-/* ---------- Player ---------- */
-#player { position: fixed; inset: 0; background: #000; z-index: 14; touch-action: pan-y; display: flex; flex-direction: column; }
-#pView { position: relative; flex: 1; min-height: 0; }
-#pVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-#pSpot { position: absolute; right: 20px; bottom: 16px; text-align: right; font-size: 17px; font-weight: 600; text-shadow: 0 1px 10px rgba(0,0,0,.9); pointer-events: none; }
-#pSpot strong { display: block; text-transform: capitalize; font-size: 40px; line-height: 1.1; font-weight: 900; }
-.p-top { position: absolute; top: calc(12px + var(--safe-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; z-index: 2; }
-#pLabel { font-size: 16px; font-weight: 600; text-shadow: 0 1px 8px rgba(0,0,0,.9); }
-.round-btn { width: 48px; height: 48px; border-radius: 50%; background: rgba(11,13,8,.82); color: #fff; display: grid; place-items: center; padding: 0; }
-.round-btn.danger { color: #ff8a7a; }
-.round-btn.confirm { width: auto; padding: 0 16px; border-radius: 24px; background: var(--rec); color: #2b0a04; font-weight: 700; font-size: 16px; }
-.p-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; }
-.p-panel { background: var(--bg); padding: 10px 16px calc(18px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 12px; z-index: 2; }
-.p-scrub { display: flex; align-items: center; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
-.p-scrub input { flex: 1; min-width: 0; accent-color: var(--accent); height: 32px; }
-.p-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.p-strip button { padding: 0; font-size: 15px; font-weight: 600; color: #d6d9cc; display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.p-strip canvas { display: block; width: 100%; height: min(112px, 13vh); object-fit: cover; background: var(--panel); border-radius: 10px; border: 3px solid transparent; }
-.p-strip button.on { color: var(--accent); }
-.p-strip button.on canvas { border-color: var(--accent); }
-.p-strip button:disabled { opacity: .5; }
-.p-tempo { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.35; font-weight: 600; }
-.p-tempo strong { font-size: 44px; line-height: 1; font-weight: 900; color: var(--accent); min-width: 58px; }
-#pTempoText { flex: 1; white-space: pre-line; }
-.loop-btn { display: grid; justify-items: center; gap: 2px; min-width: 58px; min-height: 48px; padding: 4px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.loop-btn.on { color: var(--accent); }
-#pTraceLabel { font-variant-numeric: tabular-nums; }
-.p-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.p-controls .seg { border-radius: 29px; padding: 5px; }
-.p-controls .seg button { border-radius: 24px; font-size: 17px; }
-.play-btn { height: 58px; border-radius: 29px; background: var(--accent); color: var(--ink); font-size: 24px; line-height: 1; font-weight: 900; }
-#player.controls-hidden .p-panel { display: none; }
-#player.controls-hidden .p-top { visibility: hidden; }
+/* ---------- Player: full screen, floating controls like the camera ---------- */
+#player { position: fixed; inset: 0; background: #000; z-index: 14; touch-action: pan-y; }
+#pVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.p-top { position: absolute; z-index: 2; top: calc(14px + var(--safe-top)); left: 14px; right: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 8px; }
+.p-chips { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 6px; }
+.p-chips .chip { padding: 9px 12px; font-size: 15px; white-space: nowrap; }
+.round-btn { flex: none; width: 48px; height: 48px; border-radius: 50%; background: rgba(29,33,28,.82); color: #fff; display: grid; place-items: center; padding: 0; }
+.round-btn.danger { color: #ff9a8c; }
+.round-btn.confirm { width: auto; padding: 0 16px; border-radius: 24px; background: var(--rec); color: #1b0703; font-weight: 800; font-size: 16px; }
+.p-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; z-index: 1; }
+.p-bottom { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(22px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 14px; }
+.p-strip { display: flex; width: 100%; max-width: 400px; margin: 0 auto; padding: 5px; border-radius: 26px; background: rgba(29,33,28,.82); }
+.p-strip button { flex: 1; height: 44px; padding: 0; border-radius: 22px; font-size: 15px; font-weight: 800; }
+.p-strip button.on { background: var(--accent); color: var(--ink); }
+.p-scrub { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 400px; height: 44px; padding: 0 16px; border-radius: 22px; background: rgba(29,33,28,.82); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.p-scrub input { flex: 1; min-width: 0; accent-color: var(--accent); height: 40px; }
+.p-dock { display: grid; grid-template-columns: 84px 80px 84px; justify-items: center; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 48px; background: rgba(29,33,28,.94); }
+.p-dock button { padding: 0; }
+#pSpeed { grid-column: 1; }
+#pLoop { grid-column: 3; }
+.p-dock .on { color: var(--accent); }
+#pPlay { grid-column: 2; grid-row: 1; width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; display: grid; place-items: center; }
+#pPlay .i-play, #pPlay.paused .i-pause { display: none; }
+#pPlay.paused .i-play { display: block; }
+#player.controls-hidden .p-top, #player.controls-hidden .p-bottom { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
