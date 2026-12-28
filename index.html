@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Golf Swing</title>
@@ -76,13 +76,15 @@
     </div>
     <div class="p-bottom">
       <div class="p-scrub">
-        <span id="pTime">0:00</span>
+        <span id="pTime">0:00.00</span>
         <input id="pSeek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
-        <span id="pDur">0:00</span>
+        <span id="pDur">0:00.00</span>
       </div>
       <div class="p-dock">
-        <button id="pSpeed" class="d-side"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 17a8.500 8.500 0 1 1 15 0"/><path d="M12 14.500 15.500 9.500"/></svg><span id="pSpeedLabel">1× speed</span></button>
+        <button id="pSpeed" class="d-side" aria-label="Speed, 1×"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 17a8.500 8.500 0 1 1 15 0"/><path d="M12 14.500 15.500 9.500"/></svg><span id="pSpeedLabel">1×</span></button>
+        <button id="pPrev" class="d-side" aria-label="Previous frame"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6v12l-9-6z" fill="currentColor"/><path d="M5.500 6v12"/></svg><span>prev</span></button>
         <button id="pPlay" aria-label="Pause"><svg class="i-pause" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v12M15 6v12" stroke-width="3.500"/></svg><svg class="i-play" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 5.500v13l10-6.500z" fill="currentColor"/></svg></button>
+        <button id="pNext" class="d-side" aria-label="Next frame"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6v12l9-6z" fill="currentColor"/><path d="M18.500 6v12"/></svg><span>next</span></button>
         <button id="pLoop" class="d-side on" aria-pressed="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><span>loop</span></button>
       </div>
     </div>
@@ -99,7 +101,7 @@
       <div class="group" id="triggerSeg">
         <div class="row col">
           <span class="label">Start recording</span>
-          <div class="seg" data-key="trigger">
+          <div class="seg" data-key="trigger" role="group" aria-label="Start recording">
             <button data-v="auto">When I swing</button><button data-v="timer">After a countdown</button>
           </div>
         </div>
@@ -126,19 +128,19 @@
       <div class="group">
         <div class="row" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="s">
           <span class="label">Countdown</span>
-          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+          <div class="stepper"><button class="dec" aria-label="Shorter countdown">−</button><span class="val"></span><button class="inc" aria-label="Longer countdown">+</button></div>
         </div>
         <div class="row" data-key="record" data-min="1" data-max="10" data-step="0.5" data-unit="s">
           <span class="label">Clip length</span>
-          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+          <div class="stepper"><button class="dec" aria-label="Shorter clip">−</button><span class="val"></span><button class="inc" aria-label="Longer clip">+</button></div>
         </div>
         <div class="row" data-key="replays" data-min="1" data-max="5" data-step="1" data-unit="×">
           <span class="label">Replays</span>
-          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+          <div class="stepper"><button class="dec" aria-label="Fewer replays">−</button><span class="val"></span><button class="inc" aria-label="More replays">+</button></div>
         </div>
         <div class="row" data-key="gap" data-min="0" data-max="5" data-step="0.5" data-unit="s">
           <span class="label">Pause between replays</span>
-          <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
+          <div class="stepper"><button class="dec" aria-label="Shorter pause between replays">−</button><span class="val"></span><button class="inc" aria-label="Longer pause between replays">+</button></div>
         </div>
       </div>
 
@@ -146,13 +148,13 @@
       <div class="group">
         <div class="row col">
           <span class="label">Slow-mo replays</span>
-          <div class="seg" data-key="slowmo">
+          <div class="seg" data-key="slowmo" role="group" aria-label="Slow-mo replays">
             <button data-v="off">Off</button><button data-v="last">Last replay</button><button data-v="all">All</button>
           </div>
         </div>
         <div class="row col">
           <span class="label">Slow-mo speed</span>
-          <div class="seg" data-key="slowSpeed">
+          <div class="seg" data-key="slowSpeed" role="group" aria-label="Slow-mo speed">
             <button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="0.75">¾×</button>
           </div>
         </div>
@@ -162,13 +164,13 @@
       <div class="group">
         <div class="row col">
           <span class="label">Video quality</span>
-          <div class="seg" data-key="quality">
+          <div class="seg" data-key="quality" role="group" aria-label="Video quality">
             <button data-v="480">480p</button><button data-v="720">720p</button><button data-v="1080">1080p</button>
           </div>
         </div>
         <div class="row col">
           <span class="label">Frame rate</span>
-          <div class="seg" data-key="fps">
+          <div class="seg" data-key="fps" role="group" aria-label="Frame rate">
             <button data-v="30">30 fps</button><button data-v="60">60 fps</button>
           </div>
         </div>

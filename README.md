@@ -12,7 +12,7 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 - **Key positions** in the player: jump to address, top, impact or finish
 - **Save** a swing during its replay; saved swings stay on the phone, no sign-in needed
 - Works with no internet after the first load
-- **Gallery** of saved swings grouped by day, with an in-app player (speed, scrub, loop, delete, swipe between swings)
+- **Gallery** of saved swings grouped by day, with an in-app player (speed, scrub, frame by frame, pinch to zoom, loop, delete, swipe between swings)
 - Adjustable countdown, recording length, replays, pauses, video quality and frame rate
 - Keeps the screen awake during a session
 

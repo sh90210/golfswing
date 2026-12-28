@@ -83,7 +83,8 @@
 
   // ---------- Helpers ----------
   // One small label at the top. Empty = nothing on the picture.
-  function setStatus(text = '') {
+  function setStatus(text = '', caught = false) {
+    body.classList.toggle('caught', caught); // fills the screen: a swing was spotted
     statusEl.textContent = text;
     statusEl.classList.toggle('hidden', !text);
   }
@@ -308,9 +309,13 @@
 
   function updateReplayInfo() {
     const t = clip && body.classList.contains('replaying') && clip.timing;
-    const text = t ? `Tempo ${t.ratio.toFixed(1)}` : '';
-    tempoChip.textContent = text;
-    tempoChip.classList.toggle('hidden', !text);
+    tempoChip.textContent = t ? 'Tempo' : '';
+    if (t) {
+      const n = document.createElement('strong');
+      n.textContent = t.ratio.toFixed(1);
+      tempoChip.append(n);
+    }
+    tempoChip.classList.toggle('hidden', !t);
   }
 
   // Measure the swing's tempo in the background while it replays.
@@ -348,6 +353,7 @@
 
   // ---------- Countdown ----------
   async function runCountdown(s) {
+    setStatus();
     for (let n = settings.countdown; n > 0 && !s.cancelled; n--) {
       countdownEl.textContent = n;
       countdownEl.classList.remove('hidden');
@@ -430,10 +436,10 @@
             signal: abort.signal,
             onState(state) {
               if (got) return;
-              setStatus('Watching');
+              setStatus({ away: 'Step into view', far: 'Fit your whole body in' }[state] || 'Ready');
               if (state !== 'away' && !cued) { cued = true; if (!metOn) beep(880, 0.12); }
             },
-            onSwing() { got = true; setStatus('Got it'); },
+            onSwing() { got = true; setStatus('Got it', true); },
           });
           if (!clipped) return null;
           return {
@@ -446,6 +452,7 @@
         } catch (e) {
           console.warn('Auto mode failed', e);
           got = false;
+          setStatus('Loading…');
           setMode('idle');
           if (tries < 3) continue;   // another video format may work
           autoBroken = true;
@@ -664,7 +671,9 @@
     document.querySelectorAll('.seg[data-key]').forEach((seg) => {
       const key = seg.dataset.key;
       seg.querySelectorAll('button').forEach((b) => {
-        b.classList.toggle('on', String(settings[key]) === b.dataset.v);
+        const on = String(settings[key]) === b.dataset.v;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
       });
     });
     document.querySelectorAll('input[type=checkbox][data-key]').forEach((input) => {

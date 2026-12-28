@@ -62,6 +62,11 @@
     const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
     return `${m}:${String(s).padStart(2, '0')}`;
   }
+  // Swings are over in a second or two, so the player shows hundredths.
+  function fmtFine(sec) {
+    const cs = Math.max(0, Math.round((isFinite(sec) ? sec : 0) * 100));
+    return `${Math.floor(cs / 6000)}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+  }
   function fmtMB(bytes) {
     const mb = bytes / (1024 * 1024);
     return mb < 10 ? mb.toFixed(1) : String(Math.round(mb));
@@ -155,8 +160,10 @@
     current = index;
     const r = rows[index];
     const token = ++loadToken;
-    if (playerEl.classList.contains('hidden')) nav().push('player', closePlayer);
+    const opening = playerEl.classList.contains('hidden');
     playerEl.classList.remove('hidden');
+    if (opening) nav().push('player', closePlayer);
+    resetFrames();
     playerEl.classList.remove('controls-hidden');
     playerEl.classList.toggle('mirror', mirrored(r));
     disarmDelete();
@@ -166,8 +173,8 @@
     pVideo.removeAttribute('src');
     pLoading.classList.remove('hidden');
     duration = (r.duration_ms || 0) / 1000;
-    pDur.textContent = fmt(duration);
-    pTime.textContent = '0:00';
+    pDur.textContent = fmtFine(duration);
+    showTime(0);
     pSeek.value = 0;
 
     let blob;
@@ -208,7 +215,7 @@
 
   // Recorded WebM files don't store their length; this makes the browser work it out.
   async function fixDuration() {
-    if (isFinite(pVideo.duration) && pVideo.duration > 0) { duration = pVideo.duration; pDur.textContent = fmt(duration); return; }
+    if (isFinite(pVideo.duration) && pVideo.duration > 0) { duration = pVideo.duration; pDur.textContent = fmtFine(duration); return; }
     await new Promise((resolve) => {
       const done = () => { clearTimeout(t); pVideo.removeEventListener('durationchange', check); resolve(); };
       const check = () => { if (isFinite(pVideo.duration)) done(); };
@@ -219,7 +226,7 @@
     if (isFinite(pVideo.duration) && pVideo.duration > 0) duration = pVideo.duration;
     try { pVideo.currentTime = 0; } catch (_) {}
     await waitFor(pVideo, 'seeked', 1500);
-    pDur.textContent = fmt(duration);
+    pDur.textContent = fmtFine(duration);
   }
 
   async function measureSaved(r, blob) {
@@ -261,6 +268,7 @@
     const times = b && spotTimes(rows[current]);
     if (!times) return;
     pVideo.pause();
+    pending = null;
     pVideo.currentTime = Math.max(0.001, times[b.dataset.k]);
     showSpot(b.dataset.k);
   });
@@ -279,7 +287,7 @@
     const paused = pVideo.paused;
     pPlay.classList.toggle('paused', paused);
     pPlay.setAttribute('aria-label', paused ? 'Play' : 'Pause');
-    if (!paused) showSpot(null);
+    if (!paused) { pending = null; showSpot(null); }
   }
 
   pPlay.addEventListener('click', () => {
@@ -292,8 +300,7 @@
   pVideo.addEventListener('pause', updatePlayIcon);
   pVideo.addEventListener('ended', updatePlayIcon);
   pVideo.addEventListener('timeupdate', () => {
-    pTime.textContent = fmt(pVideo.currentTime);
-    if (!seeking && duration) pSeek.value = Math.round((pVideo.currentTime / duration) * 1000);
+    showTime(pVideo.currentTime);
   });
 
   let seeking = false;
@@ -302,15 +309,61 @@
     showSpot(null);
     pVideo.pause();
     if (duration) pVideo.currentTime = (pSeek.value / 1000) * duration;
-    pTime.textContent = fmt(pVideo.currentTime);
+    pending = null;
+    showTime(pVideo.currentTime);
   });
   pSeek.addEventListener('change', () => { seeking = false; });
+
+  function showTime(sec) {
+    pTime.textContent = fmtFine(sec);
+    pSeek.setAttribute('aria-valuetext', `${sec.toFixed(2)} seconds`);
+    if (!seeking && duration) pSeek.value = Math.round((sec / duration) * 1000);
+  }
+
+  // ---------- Frame by frame ----------
+  // Phones record at 30 or 60 fps, not always steadily, so the gap between frames is
+  // learned from the video as it plays.
+  let gaps = [], shown = null, frameNo = 0, pending = null;
+  function resetFrames() { gaps = []; shown = null; pending = null; }
+  function frameGap() {
+    if (gaps.length < 5) return 1 / 30;
+    return [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+  }
+  function onFrame(_, meta) {
+    if (shown !== null) {
+      const gap = (meta.mediaTime - shown) / (meta.presentedFrames - frameNo);
+      if (!pVideo.paused && gap > 0.004 && gap < 0.1) { gaps.push(gap); if (gaps.length > 61) gaps.shift(); }
+    }
+    shown = meta.mediaTime;
+    frameNo = meta.presentedFrames;
+    if (pending !== null && Math.abs(pending - shown) < frameGap() * 1.5) pending = null; // the step has landed
+    if (!pVideo.paused) showTime(shown);
+    pVideo.requestVideoFrameCallback(onFrame);
+  }
+  if (pVideo.requestVideoFrameCallback) pVideo.requestVideoFrameCallback(onFrame);
+
+  function step(dir) {
+    if (!duration) return;
+    pVideo.pause();
+    showSpot(null);
+    const gap = frameGap();
+    // Aim for the middle of the frame, so small timing differences don't skip or repeat one.
+    const from = pending !== null ? pending
+      : shown !== null && Math.abs(shown - pVideo.currentTime) < 0.2 ? shown + gap / 2 : pVideo.currentTime;
+    pending = Math.min(Math.max(gap / 2, from + dir * gap), Math.max(0, duration - gap / 2));
+    pVideo.currentTime = pending;
+    showTime(pending);
+  }
+  $('pPrev').addEventListener('click', () => step(-1));
+  $('pNext').addEventListener('click', () => step(1));
 
   // Each tap: normal, half, quarter speed.
   const RATES = [1, 0.5, 0.25];
   pSpeed.addEventListener('click', () => {
     rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
-    $('pSpeedLabel').textContent = { 1: '1× speed', 0.5: '½× speed', 0.25: '¼× speed' }[rate];
+    const name = { 1: '1×', 0.5: '½×', 0.25: '¼×' }[rate];
+    $('pSpeedLabel').textContent = name;
+    pSpeed.setAttribute('aria-label', `Speed, ${name}`);
     pSpeed.classList.toggle('on', rate !== 1);
     pVideo.defaultPlaybackRate = rate;
     pVideo.playbackRate = rate;
@@ -370,9 +423,13 @@
 
   // Swipe between swings (left = older, right = newer)
   let touchX = null, touchY = null;
+  // While zoomed in, a finger moves around the picture instead.
+  const vv = window.visualViewport;
+  const zoomed = () => !!vv && vv.scale > 1.01;
+  if (vv) vv.addEventListener('resize', () => playerEl.classList.toggle('zoomed', zoomed()));
   playerEl.addEventListener('touchstart', (e) => {
     swiped = false;
-    if (e.target.closest('.p-bottom, .p-top')) { touchX = null; return; }
+    if (e.touches.length > 1 || zoomed() || e.target.closest('.p-bottom, .p-top')) { touchX = null; return; }
     touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
   }, { passive: true });
   playerEl.addEventListener('touchend', (e) => {
