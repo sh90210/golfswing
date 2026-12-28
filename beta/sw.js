@@ -1,6 +1,6 @@
 // Offline cache for the app. Bump VERSION when app files change,
 // and MODELS only when something in vendor/ changes (it's a big download).
-const VERSION = 'v11';
+const VERSION = 'v12';
 const MODELS = 'm1';
 // Other apps share this web address, so only ever touch caches that belong to this one.
 const SCOPE = new URL(self.registration.scope).pathname;
@@ -16,7 +16,8 @@ const FILES = [
   './detector.js',
   './watcher.js',
   './pose-worker.js',
-  './beeper.js',
+  './nav.js',
+  './metronome.js',
   './timing.js',
   './tracer.js',
   './gallery.js',

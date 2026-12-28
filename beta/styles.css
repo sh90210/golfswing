@@ -60,32 +60,56 @@ body.recording #progress { opacity: 1; }
 .chip { background: rgba(29,33,28,.82); padding: 9px 16px; border-radius: 20px; font-size: 16px; line-height: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #tempoChip { margin-left: auto; }
 
+#flipBtn { position: absolute; z-index: 4; right: 14px; top: calc(14px + var(--safe-top)); }
+
 #dock {
+  --side: min(68px, calc((100vw - 132px) / 4));
   position: absolute; z-index: 5; left: 50%; transform: translateX(-50%);
   bottom: calc(22px + var(--safe-bottom));
-  display: grid; grid-template-columns: 84px 80px 84px; justify-items: center; align-items: center; gap: 6px;
-  padding: 8px 12px; border-radius: 48px; background: rgba(29,33,28,.94);
+  display: grid; grid-template-columns: var(--side) var(--side) 80px var(--side) var(--side);
+  justify-items: center; align-items: center; gap: 4px;
+  padding: 8px 10px; border-radius: 48px; background: rgba(29,33,28,.94);
 }
 #dock button { padding: 0; }
-.d-side { grid-row: 1; width: 84px; height: 72px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 14px; line-height: 18px; font-weight: 800; }
+.d-side { grid-row: 1; width: 100%; height: 72px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13.5px; line-height: 18px; font-weight: 800; white-space: nowrap; }
 .d-side:active { background: #333a30; }
-#galleryBtn, #saveBtn { grid-column: 1; }
-#settingsBtn, #traceBtn { grid-column: 3; }
+#galleryBtn { grid-column: 1; }
+#metBtn { grid-column: 2; }
+#mainBtn { grid-column: 3; }
+#modeBtn { grid-column: 4; }
+#settingsBtn { grid-column: 5; }
 #galleryBtn img { width: 30px; height: 30px; object-fit: cover; border-radius: 9px; border: 2px solid #fff; }
 #galleryBtn.fresh img { border-color: var(--accent); }
-#mainBtn { grid-column: 2; grid-row: 1; width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; display: grid; place-items: center; }
+#modeBtn .m-timer, #modeBtn.timer .m-auto { display: none; }
+#modeBtn.timer .m-timer { display: block; }
+
+#metBtn.on { color: var(--accent); }
+#metBtn .arm { transform-origin: 12px 16px; }
+#metBtn.on .arm { transition: transform .12s ease-out; }
+#metBtn.on.left .arm { transform: rotate(-58deg); }
+
+#mainBtn { grid-row: 1; width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; display: grid; place-items: center; }
+#mainBtn > * { grid-area: 1 / 1; }
 #mainBtn i { width: 60px; height: 60px; border-radius: 50%; background: var(--rec); transition: width .18s, height .18s, border-radius .18s; }
+#mainMode { color: #1b0703; font-size: 16px; font-weight: 900; }
+body.running #mainMode { display: none; }
 #mainBtn:active i { transform: scale(.93); }
 #mainBtn:disabled { opacity: .4; }
 body.running #mainBtn i { width: 30px; height: 30px; border-radius: 8px; }
 
-/* Watching for a swing: only the stop button is left on the picture. */
 #saveBtn, .only-replay { display: none; }
 body.running .only-idle { display: none; }
-body.running:not(.replaying) #dock { grid-template-columns: 80px; padding: 8px; }
-body.running:not(.replaying) #mainBtn { grid-column: 1; }
+body.running #dock { grid-template-columns: 84px 80px 84px; }
+body.running #mainBtn { grid-column: 2; }
+/* Waiting for a swing: just Stop and the metronome, each in its own small circle. */
+body.running:not(.replaying) #dock { background: none; }
+body.running:not(.replaying) #mainBtn { background: rgba(29,33,28,.94); box-shadow: 0 0 0 8px rgba(29,33,28,.94); }
+body.running:not(.replaying) #metBtn { grid-column: 1; width: 72px; margin-right: 24px; border-radius: 36px; background: rgba(29,33,28,.94); }
+/* Replay */
+body.replaying #metBtn { display: none; }
 body.replaying #saveBtn, body.replaying .only-replay { display: flex; }
-#traceBtn { color: #c3c8be; }
+#saveBtn { grid-column: 1; }
+#traceBtn { grid-column: 3; color: #c3c8be; }
 #traceBtn.on { color: var(--accent); }
 #saveBtn.done { color: var(--accent); }
 /* Stopped before saving: offer the last swing just above the bar. */
@@ -122,8 +146,8 @@ body.has-clip:not(.running) #saveBtn {
   padding-top: var(--safe-top);
 }
 .sheet-header {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 8px 10px 20px;
+  display: flex; align-items: center; gap: 4px;
+  padding: 8px 16px 8px 6px;
   border-bottom: 1px solid var(--line);
 }
 .sheet-header h2 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 900; }
@@ -200,6 +224,12 @@ body.has-clip:not(.running) #saveBtn {
   font-size: 16px;
 }
 
+/* Metronome */
+.bpm { display: flex; align-items: center; justify-content: space-between; font-weight: 700; color: var(--muted); }
+.bpm strong { font-size: 44px; line-height: 1; font-weight: 900; color: var(--fg); font-variant-numeric: tabular-nums; }
+.bpm-step { width: 56px; height: 56px; border-radius: 28px; background: var(--control); font-size: 28px; line-height: 1; }
+#bpmRange { width: 100%; height: 40px; accent-color: var(--accent); }
+
 /* Settings extras */
 .label small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .tag { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .5px;
@@ -210,11 +240,10 @@ body.has-clip:not(.running) #saveBtn {
 
 /* Gallery */
 #gallery { z-index: 12; }
-.g-header { padding-left: 4px; }
-.back-btn { display: flex; align-items: center; gap: 2px; padding-left: 6px; }
-.g-header h2 { position: absolute; left: 50%; transform: translateX(-50%); }
+.back-btn { width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border-radius: 24px; }
+.back-btn:active { background: var(--control); }
 .g-header { position: relative; }
-.g-count { color: var(--muted); font-size: 14px; padding-right: 14px; min-width: 70px; text-align: right; }
+.g-count { color: var(--muted); font-size: 15px; margin-left: auto; }
 .day { margin-top: 22px; }
 .day-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 10px; }
 .day-head h3 { margin: 0; font-size: 20px; color: var(--fg); text-transform: none; letter-spacing: 0; font-weight: 700; }

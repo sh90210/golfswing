@@ -5,6 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const store = () => window.GS.store;
   const tracer = () => window.GS.tracer;
+  const nav = () => window.GS.nav;
 
   const galleryEl = $('gallery');
   const bodyEl = $('galleryBody');
@@ -41,6 +42,7 @@
   let getSettings = () => ({ traceOn: true, mirror: true });
   let setSetting = () => {};
   let onChanged = () => {};
+  let onClosed = () => {};
   let tracing = null; // { row, progress } while a saved swing is being traced
   const mirrored = (r) => (r.facing || 'user') !== 'environment' && !!getSettings().mirror;
 
@@ -83,10 +85,12 @@
 
   // ---------- Gallery ----------
   async function open() {
+    if (!galleryEl.classList.contains('hidden')) return;
     galleryEl.classList.remove('hidden');
+    nav().push('gallery', close);
     await refresh();
   }
-  function close() { galleryEl.classList.add('hidden'); }
+  function close() { galleryEl.classList.add('hidden'); onClosed(); }
 
   function renderMessage(title, text) {
     bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [el('strong', { text: title }), el('span', { text })]));
@@ -156,6 +160,7 @@
     current = index;
     const r = rows[index];
     const token = ++loadToken;
+    if (playerEl.classList.contains('hidden')) nav().push('player', closePlayer);
     playerEl.classList.remove('hidden');
     playerEl.classList.remove('controls-hidden');
     playerEl.classList.toggle('mirror', mirrored(r));
@@ -413,7 +418,7 @@
       render();
       onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
       if (rows.length) play(Math.min(current, rows.length - 1));
-      else closePlayer();
+      else nav().back();
     } catch (_) {
       pLoading.classList.remove('hidden');
       pLoading.textContent = 'Couldn\'t delete this swing. Try again.';
@@ -451,8 +456,8 @@
     }
   }, { passive: true });
 
-  $('pClose').addEventListener('click', closePlayer);
-  $('galleryBack').addEventListener('click', close);
+  $('pClose').addEventListener('click', () => nav().back());
+  $('galleryBack').addEventListener('click', () => nav().back());
 
   // Let the main app know a swing was just saved so the gallery is fresh next time.
   function addSaved(row, localThumbUrl) {
@@ -473,6 +478,7 @@
       if (o.getSettings) getSettings = o.getSettings;
       if (o.setSetting) setSetting = o.setSetting;
       if (o.onChanged) onChanged = o.onChanged;
+      if (o.onClosed) onClosed = o.onClosed;
     },
   };
 })();

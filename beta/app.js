@@ -3,7 +3,8 @@
 
   const store = window.GS.store;
   const watcher = window.GS.watcher;
-  const beeper = window.GS.beeper;
+  const metronome = window.GS.metronome;
+  const nav = window.GS.nav;
   const tracer = window.GS.tracer;
   const gallery = window.GS.gallery;
 
@@ -20,10 +21,7 @@
     fps: 30,            // 30 | 60
     mirror: true,
     beeps: true,
-    tempoOn: false,     // tempo beeper
-    tempoKind: 'full',  // 'full' = 3:1, 'short' = 2:1
-    tempoSpeed: 'medium', // smooth | medium | quick | fast
-    tempoPause: 4,      // seconds of rest between rounds of beeps
+    bpm: 60,            // metronome speed
     traceOn: true,      // show the club-head trace on replays
     facing: 'user',     // 'user' = front camera, 'environment' = back camera
   };
@@ -60,6 +58,9 @@
   const tempoChip = $('tempoChip');
   const saveCaption = $('saveCaption');
   const traceBtn = $('traceBtn');
+  const flipBtn = $('flipBtn');
+  const metBtn = $('metBtn');
+  const modeBtn = $('modeBtn');
   const progressFill = $('progressFill');
   const mainBtn = $('mainBtn');
   const message = $('message');
@@ -94,6 +95,7 @@
   function setMode(mode) {
     body.classList.toggle('recording', mode === 'recording');
     body.classList.toggle('replaying', mode === 'replaying');
+    updateMetronome();
   }
 
   // Sleep that ends early if the session is stopped.
@@ -419,40 +421,66 @@
     countdownEl.classList.add('hidden');
   }
 
-  // ---------- Tempo beeper ----------
-  const BEAT_WORDS = { back: 'Back', down: 'Down', hit: 'Hit' };
-  let stopBeeper = null;
-  function endBeeper() { if (stopBeeper) { stopBeeper(); stopBeeper = null; } }
-  // rounds: how many times to play (nothing = until stopped)
-  function startBeeper({ rounds, delay = 0, onBeat } = {}) {
-    endBeeper();
-    ensureAudio();
-    if (!audioCtx) return;
-    stopBeeper = beeper.play(audioCtx, { kind: settings.tempoKind, speed: settings.tempoSpeed, pause: settings.tempoPause, rounds, delay }, onBeat);
+  // ---------- Metronome ----------
+  const BPM_MIN = 30, BPM_MAX = 200;
+  let metOn = false;          // always starts off when the app opens
+  let stopClicks = null;
+  // Clicks while it's switched on, but stays quiet during replays and in the gallery.
+  function updateMetronome() {
+    const want = metOn && !document.hidden && !body.classList.contains('replaying') && !gallery.isOpen;
+    if (want && !stopClicks) {
+      ensureAudio();
+      if (audioCtx) stopClicks = metronome.start(audioCtx, () => settings.bpm, () => metBtn.classList.toggle('left'));
+    } else if (!want && stopClicks) { stopClicks(); stopClicks = null; }
   }
-  function renderBeeper() {
-    const t = beeper.times(settings.tempoKind, settings.tempoSpeed);
-    $('tempoNote').textContent = `Back ${t.back.toFixed(2)} s, down ${t.down.toFixed(2)} s`;
+  function setMetronome(on) {
+    metOn = on;
+    updateMetronome();
+    renderMetronome();
   }
-  $('listenBtn').addEventListener('click', () => startBeeper({ rounds: 1 }));
+  function setBpm(v) {
+    settings.bpm = Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(v) || DEFAULTS.bpm));
+    saveSettings();
+    renderMetronome();
+  }
+  function renderMetronome() {
+    metBtn.classList.toggle('on', metOn);
+    metBtn.setAttribute('aria-pressed', String(metOn));
+    metBtn.setAttribute('aria-label', `Metronome, ${settings.bpm} beats per minute`);
+    $('metLabel').textContent = `${settings.bpm} bpm`;
+    $('metSwitch').checked = metOn;
+    $('bpmVal').textContent = settings.bpm;
+    $('bpmRange').value = settings.bpm;
+    $('bpmDec').disabled = settings.bpm <= BPM_MIN;
+    $('bpmInc').disabled = settings.bpm >= BPM_MAX;
+  }
+  metBtn.addEventListener('click', () => setMetronome(!metOn));
+  $('metSwitch').addEventListener('change', (e) => setMetronome(e.target.checked));
+  $('bpmDec').addEventListener('click', () => setBpm(settings.bpm - 1));
+  $('bpmInc').addEventListener('click', () => setBpm(settings.bpm + 1));
+  $('bpmRange').addEventListener('input', (e) => setBpm(Number(e.target.value)));
+
+  // ---------- Auto / timer switch ----------
+  function renderMode() {
+    const auto = autoMode();
+    modeBtn.classList.toggle('timer', !auto);
+    $('modeLabel').textContent = auto ? 'auto' : 'timer';
+    $('mainMode').textContent = auto ? 'AUTO' : `${settings.countdown}s`;
+    modeBtn.setAttribute('aria-label', auto ? 'Mode: records when you swing. Tap for timer' : 'Mode: records after a countdown. Tap for auto');
+  }
+  modeBtn.addEventListener('click', () => {
+    if (session) return;
+    if (!watcher.supported || autoBroken) { toast('Auto mode doesn\'t work on this phone', 'err', 3000); return; }
+    setSetting('trigger', settings.trigger === 'auto' ? 'timer' : 'auto');
+    toast(autoMode() ? 'Auto: records when you swing' : `Timer: records after ${settings.countdown} seconds`);
+  });
 
   // ---------- Auto mode: wait for a swing ----------
   async function watchForSwing(s) {
     const abort = new AbortController();
     const wake = () => abort.abort();
     s.wakers.add(wake);
-    let cued = false, now = '', got = false;
-    const startMetronome = () => {
-      if (!settings.tempoOn) return;
-      startBeeper({
-        delay: 0.8,
-        onBeat(b) {
-          if (got || now !== 'ready') return;
-          if (BEAT_WORDS[b]) setStatus(BEAT_WORDS[b]);
-          else if (b === 'rest') setStatus('Watching');
-        },
-      });
-    };
+    let cued = false, got = false;
     setStatus('Loading…');
     try {
       for (let tries = 0; !s.cancelled; tries++) {
@@ -465,15 +493,11 @@
             bitrate: bitrateFor(Number(settings.quality)) * (fps > 40 ? 1.5 : 1),
             signal: abort.signal,
             onState(state) {
-              const was = now;
-              now = state === 'away' ? 'away' : 'ready'; // seeing part of you is enough
-              if (now === was) return;
+              if (got) return;
               setStatus('Watching');
-              if (now === 'away') { endBeeper(); return; }
-              if (!cued) { cued = true; beep(880, 0.12); }
-              startMetronome();
+              if (state !== 'away' && !cued) { cued = true; if (!metOn) beep(880, 0.12); }
             },
-            onSwing() { got = true; endBeeper(); setStatus('Got it'); },
+            onSwing() { got = true; setStatus('Got it'); },
           });
           if (!clipped) return null;
           return {
@@ -485,10 +509,11 @@
           };
         } catch (e) {
           console.warn('Auto mode failed', e);
-          got = false; endBeeper();
+          got = false;
           setMode('idle');
           if (tries < 3) continue;   // another video format may work
           autoBroken = true;
+          renderMode();
           toast('Auto mode doesn\'t work on this phone. Using the countdown.', 'err', 4000);
           return null;
         }
@@ -496,13 +521,18 @@
       return null;
     } finally {
       s.wakers.delete(wake);
-      endBeeper();
     }
   }
 
   // ---------- Session loop ----------
+  let starting = false;
   async function startSession() {
-    if (session || !stream) return;
+    if (session || !stream || starting) return;
+    starting = true;
+    await nav.ready;          // a stop just before this may still be tidying up
+    starting = false;
+    if (!stream) return;
+    nav.push('session', stopSession); // the phone's Back button stops recording
     ensureAudio();
     requestWakeLock();
     if (!tracer.ready) tracer.prepare().catch(() => {});
@@ -510,7 +540,6 @@
     session = s;
     body.classList.add('running');
     body.classList.remove('has-clip');
-    endBeeper();
     mainBtn.setAttribute('aria-label', 'Stop');
 
     while (!s.cancelled) {
@@ -533,10 +562,8 @@
       swingCount++;
       setStatus('Recording');
       setMode('recording');
-      if (settings.tempoOn) startBeeper({ rounds: 1, delay: 0.4, onBeat: (b) => { if (!s.cancelled && BEAT_WORDS[b]) setStatus(BEAT_WORDS[b]); } });
       beep(1320, 0.3, 0.45);
       const rec = await recordClip(s);
-      endBeeper();
       setMode('idle');
       if (s.cancelled) { if (rec) { setClip(rec); traceClip(clip); } break; }
 
@@ -571,13 +598,13 @@
     body.classList.remove('running');
     // Keep the Save button for the last swing after stopping.
     if (clip && !clip.saved) body.classList.add('has-clip');
-    endBeeper();
     mainBtn.setAttribute('aria-label', 'Record');
     setStatus();
     countdownEl.classList.add('hidden');
     updateSaveButton();
     updateReplayInfo();
     releaseWakeLock();
+    nav.drop('session');
   }
 
   mainBtn.addEventListener('click', () => {
@@ -646,13 +673,15 @@
     galleryBtn.classList.toggle('fresh', !!fresh);
   }
 
-  galleryBtn.addEventListener('click', () => {
-    stopSession();
+  galleryBtn.addEventListener('click', async () => {
     galleryBtn.classList.remove('fresh');
+    await nav.ready;
     gallery.open();
+    updateMetronome();
   });
 
   gallery.configure({
+    onClosed: () => updateMetronome(),
     getSettings: () => settings,
     setSetting: (k, v) => { settings[k] = v; saveSettings(); updateReplayInfo(); },
     onChanged: (latest, url) => setGalleryThumb(latest ? url : null, false, latest && latest.facing),
@@ -667,6 +696,7 @@
 
   // Stop when the app goes to the background; restart camera on return.
   document.addEventListener('visibilitychange', () => {
+    updateMetronome();
     if (document.hidden) {
       stopSession();
       stopCamera();
@@ -678,8 +708,17 @@
   // ---------- Settings UI ----------
   function applyMirror() { body.classList.toggle('mirror', isFront() && !!settings.mirror); }
 
+  flipBtn.addEventListener('click', async () => {
+    if (session) return;
+    settings.facing = isFront() ? 'environment' : 'user';
+    saveSettings();
+    applyMirror();
+    if (await startCamera()) toast(isFront() ? 'Front camera' : 'Back camera');
+  });
+
   function renderSettings() {
-    renderBeeper();
+    renderMetronome();
+    renderMode();
     document.querySelectorAll('.row[data-key]').forEach((row) => {
       const key = row.dataset.key;
       const min = Number(row.dataset.min), max = Number(row.dataset.max);
@@ -718,7 +757,7 @@
     row.querySelector('.inc').addEventListener('click', () => change(1));
   });
 
-  const cameraKeys = new Set(['quality', 'fps', 'facing']);
+  const cameraKeys = new Set(['quality', 'fps']);
   let cameraDirty = false;
 
   function setSetting(key, val) {
@@ -726,7 +765,6 @@
     settings[key] = val;
     if (cameraKeys.has(key)) cameraDirty = true;
     saveSettings();
-    if (key === 'facing') applyMirror();
     renderSettings();
   }
 
@@ -758,20 +796,20 @@
     applyMirror();
   });
 
-  $('settingsBtn').addEventListener('click', () => {
+  $('settingsBtn').addEventListener('click', async () => {
     if (session) return;
-    endBeeper();
+    await nav.ready;
+    if (!settingsSheet.classList.contains('hidden')) return;
     cameraDirty = false;
     renderSettings();
     updateCamInfo();
     settingsSheet.classList.remove('hidden');
+    nav.push('settings', async () => {
+      settingsSheet.classList.add('hidden');
+      if (cameraDirty) { cameraDirty = false; await startCamera(); }
+    });
   });
-
-  $('closeSettings').addEventListener('click', async () => {
-    settingsSheet.classList.add('hidden');
-    endBeeper();
-    if (cameraDirty) { cameraDirty = false; await startCamera(); }
-  });
+  $('closeSettings').addEventListener('click', () => nav.back());
 
   // ---------- Boot ----------
   applyMirror();
