@@ -1,12 +1,16 @@
 (() => {
   'use strict';
 
-  const cloud = window.GS.cloud;
-  const tracer = window.GS.tracer;
+  const store = window.GS.store;
+  const watcher = window.GS.watcher;
+  const metronome = window.GS.metronome;
+  const nav = window.GS.nav;
+  const analyzer = window.GS.analyzer;
   const gallery = window.GS.gallery;
 
   // ---------- Settings ----------
   const DEFAULTS = {
+    trigger: 'auto',    // 'auto' = record when you swing, 'timer' = record after a countdown
     countdown: 3,       // seconds before recording
     record: 4,          // seconds of recording
     replays: 2,         // number of replays
@@ -17,18 +21,18 @@
     fps: 30,            // 30 | 60
     mirror: true,
     beeps: true,
-    traceOn: true,      // show the club-head trace on replays
+    bpm: 60,            // metronome speed
     facing: 'user',     // 'user' = front camera, 'environment' = back camera
   };
-  const STORE_KEY = 'golfswing.settings.v2';
-  const OLD_KEY = 'golfswing.settings.v1';
+  const STORE_KEY = 'golfswing.settings.v3';
+  const OLD_KEYS = ['golfswing.settings.v2', 'golfswing.settings.v1'];
 
   function loadSettings() {
     try {
       const saved = localStorage.getItem(STORE_KEY);
       if (saved) return { ...DEFAULTS, ...JSON.parse(saved) };
       // Carry over earlier settings, but use the new normal-speed replay default.
-      const old = JSON.parse(localStorage.getItem(OLD_KEY) || '{}');
+      const old = JSON.parse(OLD_KEYS.map((k) => localStorage.getItem(k)).find(Boolean) || '{}');
       return { ...DEFAULTS, ...old, slowmo: 'off' };
     } catch (_) {
       return { ...DEFAULTS };
@@ -38,6 +42,8 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {}
   }
   let settings = loadSettings();
+  const autoMode = () => settings.trigger === 'auto' && watcher.supported && !autoBroken;
+  let autoBroken = false; // set if this phone turns out not to manage auto mode
   const isFront = () => settings.facing !== 'environment';
 
   // ---------- Elements ----------
@@ -45,13 +51,15 @@
   const body = document.body;
   const preview = $('preview');
   const playback = $('playback');
-  const traceCanvas = $('traceCanvas');
   const statusEl = $('status');
-  const swingCountEl = $('swingCount');
   const countdownEl = $('countdown');
+  const tempoChip = $('tempoChip');
+  const saveCaption = $('saveCaption');
+  const flipBtn = $('flipBtn');
+  const metBtn = $('metBtn');
+  const modeBtn = $('modeBtn');
   const progressFill = $('progressFill');
   const mainBtn = $('mainBtn');
-  const hint = $('hint');
   const message = $('message');
   const messageText = $('messageText');
   const retryBtn = $('retryBtn');
@@ -59,12 +67,9 @@
   const camInfo = $('camInfo');
   const toastEl = $('toast');
   const saveBtn = $('saveBtn');
-  const saveCaption = $('saveCaption');
   const galleryBtn = $('galleryBtn');
   const galleryThumb = $('galleryThumb');
   const galleryIcon = $('galleryIcon');
-  const traceBtn = $('traceBtn');
-  const flipBtn = $('flipBtn');
 
   // ---------- State ----------
   let stream = null;
@@ -74,15 +79,19 @@
   let wakeLock = null;
   let audioCtx = null;
   let swingCount = 0;
-  let clip = null;         // latest recording: { blob, url, sample, trace, tracing, recordedAt, durationMs, facing, saved, row }
-  let detachTrace = null;
+  let clip = null;         // latest recording: { blob, url, sample, timing, measuring, recordedAt, durationMs, facing, saved, row }
 
   // ---------- Helpers ----------
-  function setStatus(text) { statusEl.textContent = text; }
+  // One small label at the top. Empty = nothing on the picture.
+  function setStatus(text = '') {
+    statusEl.textContent = text;
+    statusEl.classList.toggle('hidden', !text);
+  }
 
   function setMode(mode) {
     body.classList.toggle('recording', mode === 'recording');
     body.classList.toggle('replaying', mode === 'replaying');
+    updateMetronome();
   }
 
   // Sleep that ends early if the session is stopped.
@@ -253,8 +262,8 @@
       };
       rec.onstart = async () => {
         startedAt = performance.now();
-        // Grab a few frames for the thumbnail (cheap). The trace is worked out after recording.
-        sampler = tracer.startSampler(preview, startedAt);
+        // Grab a few frames for the thumbnail (cheap).
+        sampler = analyzer.startSampler(preview, startedAt);
         const ms = settings.record * 1000;
         progressFill.classList.remove('run');
         void progressFill.offsetWidth; // restart animation
@@ -297,141 +306,206 @@
     });
   }
 
-  function stopTrace() { if (detachTrace) { detachTrace(); detachTrace = null; } }
-
-  // Show the trace on the replay screen if it's ready and switched on.
-  function showTrace() {
-    stopTrace();
-    if (clip && clip.trace && settings.traceOn && body.classList.contains('replaying')) {
-      detachTrace = tracer.attach(traceCanvas, playback, clip.trace);
-    }
+  function updateReplayInfo() {
+    const t = clip && body.classList.contains('replaying') && clip.timing;
+    const text = t ? `Tempo ${t.ratio.toFixed(1)}` : '';
+    tempoChip.textContent = text;
+    tempoChip.classList.toggle('hidden', !text);
   }
 
-  function updateTraceBtn() {
-    traceBtn.classList.toggle('on', !!settings.traceOn);
-    traceBtn.setAttribute('aria-pressed', String(!!settings.traceOn));
-    const label = traceBtn.querySelector('span');
-    if (clip && clip.tracing) label.textContent = `Tracing ${Math.round((clip.progress || 0) * 100)}%`;
-    else if (clip && clip.traceDone && !clip.trace) label.textContent = clip.traceError || 'No trace';
-    else label.textContent = settings.traceOn ? 'Trace on' : 'Trace off';
+  // Measure the swing's tempo in the background while it replays.
+  async function measure(c) {
+    c.measuring = true;
+    try {
+      c.timing = await analyzer.measureClip(c.blob, { durationSec: c.durationMs / 1000, isCancelled: () => c.cancelled });
+    } catch (_) { c.timing = null; }
+    c.measuring = false;
+    if (clip === c) updateReplayInfo();
+    if (c.row && c.timing) saveTiming(c, c.row); // it was saved before we finished
   }
-
-  traceBtn.addEventListener('click', () => {
-    settings.traceOn = !settings.traceOn;
-    saveSettings();
-    updateTraceBtn();
-    showTrace();
-  });
-
-  // Work out the club-head trace for a clip, frame by frame, in the background.
-  let tracerWarned = false;
-  function traceClip(c) {
-    c.tracing = true;
-    c.progress = 0;
-    updateTraceBtn();
-    const fps = (() => {
-      const tr = stream && stream.getVideoTracks()[0];
-      const fr = tr && tr.getSettings ? tr.getSettings().frameRate : 0;
-      return fr || Number(settings.fps) || 30;
-    })();
-    c.tracePromise = tracer.analyzeClip(c.blob, {
-      fps,
-      durationSec: c.durationMs / 1000,
-      onProgress: (p) => { c.progress = p; if (clip === c) updateTraceBtn(); },
-      isCancelled: () => c.cancelled,
-    }).then((trace) => {
-      c.trace = trace || null;
-      if (!trace) c.traceError = tracer.lastError;
-    }).catch(() => {
-      c.trace = null;
-      if (!tracerWarned) {
-        tracerWarned = true;
-        toast('Couldn\'t load the swing tracer. It needs internet the first time.', 'err', 4000);
-      }
-    }).finally(async () => {
-      c.tracing = false;
-      c.traceDone = true;
-      if (clip === c) { updateTraceBtn(); showTrace(); }
-      // If the swing was already saved, add its trace now.
-      if (c.row && c.trace) {
-        try { await cloud.updateSwing(c.row.id, { trace: c.trace }); c.row.trace = c.trace; } catch (_) {}
-      }
-    });
+  async function saveTiming(c, row) {
+    row.timing = c.timing;
+    try { await store.updateSwing(row, { timing: c.timing }); } catch (_) {}
   }
 
   async function replayClip(c, s) {
     setMode('replaying');
     updateSaveButton();
-    updateTraceBtn();
-    showTrace();
+    updateReplayInfo();
     const n = settings.replays;
-    // Play the set number of replays. If the trace is still being worked out, keep
-    // replaying until it's ready (up to ~25 s), so at least one replay shows it.
-    const waitUntil = performance.now() + 25000;
-    for (let i = 1; !s.cancelled; i++) {
-      const withTrace = !!(c.trace && settings.traceOn);
+    for (let i = 1; i <= n && !s.cancelled; i++) {
       const slow = settings.slowmo === 'all' || (settings.slowmo === 'last' && i === n);
       const rate = slow ? Number(settings.slowSpeed) : 1;
-      setStatus(i <= n ? `Replay ${i}/${n}${slow ? ' · ' + formatRate(rate) : ''}` : (c.tracing ? 'Replay · tracing…' : 'Replay · with trace'));
+      setStatus(`Replay ${i} of ${n}${slow ? ', ' + formatRate(rate) : ''}`);
       await playOnce(c.url, rate, s);
-      if (s.cancelled) break;
-      if (i >= n) {
-        const stillTracing = c.tracing && performance.now() < waitUntil;
-        const traceJustArrived = !withTrace && c.trace && settings.traceOn;
-        if (!stillTracing && !traceJustArrived) break;
-      }
-      if (settings.gap > 0) await sleep(settings.gap * 1000, s);
+      if (settings.gap > 0 && !s.cancelled) await sleep(settings.gap * 1000, s);
     }
-    stopTrace();
+    // Spotting the next swing needs the whole phone. A saved swing is measured when it's opened.
+    if (!s.cancelled && c.measuring) c.cancelled = true;
     setMode('idle');
+    updateReplayInfo();
   }
 
   // ---------- Countdown ----------
   async function runCountdown(s) {
-    countdownEl.classList.remove('hidden');
     for (let n = settings.countdown; n > 0 && !s.cancelled; n--) {
-      setStatus('Get ready');
       countdownEl.textContent = n;
-      countdownEl.classList.remove('tick');
-      void countdownEl.offsetWidth;
-      countdownEl.classList.add('tick');
+      countdownEl.classList.remove('hidden');
       beep(880, 0.12);
       await sleep(1000, s);
     }
     countdownEl.classList.add('hidden');
-    countdownEl.textContent = '';
+  }
+
+  // ---------- Metronome ----------
+  const BPM_MIN = 30, BPM_MAX = 200;
+  let metOn = false;          // always starts off when the app opens
+  let stopClicks = null;
+  // Clicks while it's switched on, but stays quiet during replays and in the gallery.
+  function updateMetronome() {
+    const want = metOn && !document.hidden && !body.classList.contains('replaying') && !gallery.isOpen;
+    if (want && !stopClicks) {
+      ensureAudio();
+      if (audioCtx) stopClicks = metronome.start(audioCtx, () => settings.bpm, () => metBtn.classList.toggle('left'));
+    } else if (!want && stopClicks) { stopClicks(); stopClicks = null; }
+  }
+  function setMetronome(on) {
+    metOn = on;
+    updateMetronome();
+    renderMetronome();
+  }
+  function setBpm(v) {
+    settings.bpm = Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(v) || DEFAULTS.bpm));
+    saveSettings();
+    renderMetronome();
+  }
+  function renderMetronome() {
+    metBtn.classList.toggle('on', metOn);
+    metBtn.setAttribute('aria-pressed', String(metOn));
+    metBtn.setAttribute('aria-label', `Metronome, ${settings.bpm} beats per minute`);
+    $('metLabel').textContent = `${settings.bpm} bpm`;
+    $('metSwitch').checked = metOn;
+    $('bpmVal').textContent = settings.bpm;
+    $('bpmRange').value = settings.bpm;
+    $('bpmDec').disabled = settings.bpm <= BPM_MIN;
+    $('bpmInc').disabled = settings.bpm >= BPM_MAX;
+  }
+  metBtn.addEventListener('click', () => setMetronome(!metOn));
+  $('metSwitch').addEventListener('change', (e) => setMetronome(e.target.checked));
+  $('bpmDec').addEventListener('click', () => setBpm(settings.bpm - 1));
+  $('bpmInc').addEventListener('click', () => setBpm(settings.bpm + 1));
+  $('bpmRange').addEventListener('input', (e) => setBpm(Number(e.target.value)));
+
+  // ---------- Auto / timer switch ----------
+  function renderMode() {
+    const auto = autoMode();
+    modeBtn.classList.toggle('timer', !auto);
+    $('modeLabel').textContent = auto ? 'auto' : 'timer';
+    $('mainMode').textContent = auto ? 'AUTO' : `${settings.countdown}s`;
+    modeBtn.setAttribute('aria-label', auto ? 'Mode: records when you swing. Tap for timer' : 'Mode: records after a countdown. Tap for auto');
+  }
+  modeBtn.addEventListener('click', () => {
+    if (session) return;
+    if (!watcher.supported || autoBroken) { toast('Auto mode doesn\'t work on this phone', 'err', 3000); return; }
+    setSetting('trigger', settings.trigger === 'auto' ? 'timer' : 'auto');
+    toast(autoMode() ? 'Auto: records when you swing' : `Timer: records after ${settings.countdown} seconds`);
+  });
+
+  // ---------- Auto mode: wait for a swing ----------
+  async function watchForSwing(s) {
+    const abort = new AbortController();
+    const wake = () => abort.abort();
+    s.wakers.add(wake);
+    let cued = false, got = false;
+    setStatus('Loading…');
+    try {
+      for (let tries = 0; !s.cancelled; tries++) {
+        try {
+          const track = stream.getVideoTracks()[0];
+          const fps = (track && track.getSettings().frameRate) || Number(settings.fps);
+          const clipped = await watcher.watch(preview, {
+            length: settings.record,
+            fps: Math.round(fps),
+            bitrate: bitrateFor(Number(settings.quality)) * (fps > 40 ? 1.5 : 1),
+            signal: abort.signal,
+            onState(state) {
+              if (got) return;
+              setStatus('Watching');
+              if (state !== 'away' && !cued) { cued = true; if (!metOn) beep(880, 0.12); }
+            },
+            onSwing() { got = true; setStatus('Got it'); },
+          });
+          if (!clipped) return null;
+          return {
+            blob: clipped.blob,
+            sample: clipped.sample,
+            recordedAt: new Date(),
+            durationMs: clipped.durationSec * 1000,
+            facing: settings.facing,
+          };
+        } catch (e) {
+          console.warn('Auto mode failed', e);
+          got = false;
+          setMode('idle');
+          if (tries < 3) continue;   // another video format may work
+          autoBroken = true;
+          renderMode();
+          toast('Auto mode doesn\'t work on this phone. Using the countdown.', 'err', 4000);
+          return null;
+        }
+      }
+      return null;
+    } finally {
+      s.wakers.delete(wake);
+    }
   }
 
   // ---------- Session loop ----------
+  let starting = false;
   async function startSession() {
-    if (session || !stream) return;
+    if (session || !stream || starting) return;
+    starting = true;
+    await nav.ready;          // a stop just before this may still be tidying up
+    starting = false;
+    if (!stream) return;
+    nav.push('session', stopSession); // the phone's Back button stops recording
     ensureAudio();
     requestWakeLock();
-    if (!tracer.ready) tracer.prepare().catch(() => {});
+    if (!analyzer.ready) analyzer.prepare().catch(() => {});
     const s = { cancelled: false, wakers: new Set() };
     session = s;
     body.classList.add('running');
     body.classList.remove('has-clip');
     mainBtn.setAttribute('aria-label', 'Stop');
-    hint.textContent = 'Tap to stop';
 
     while (!s.cancelled) {
+      if (autoMode()) {
+        const rec = await watchForSwing(s);
+        if (s.cancelled) break;
+        setMode('idle');
+        if (!rec) continue;
+        swingCount++;
+        setClip(rec);
+        measure(clip);
+        beep(660, 0.12, 0.25);
+        await replayClip(clip, s);
+        continue;
+      }
+
       await runCountdown(s);
       if (s.cancelled) break;
 
       swingCount++;
-      swingCountEl.textContent = `Swing ${swingCount}`;
-      swingCountEl.classList.remove('hidden');
       setStatus('Recording');
       setMode('recording');
       beep(1320, 0.3, 0.45);
       const rec = await recordClip(s);
       setMode('idle');
-      if (s.cancelled) { if (rec) { setClip(rec); traceClip(clip); } break; }
+      if (s.cancelled) { if (rec) { setClip(rec); measure(clip); } break; }
 
-      if (!rec) { setStatus('Recording failed'); await sleep(1000, s); continue; }
+      if (!rec) { setStatus('Didn\'t record, trying again'); await sleep(1000, s); continue; }
       setClip(rec);
-      traceClip(clip);
+      measure(clip);
       beep(660, 0.12, 0.25);
       await replayClip(clip, s);
     }
@@ -439,7 +513,7 @@
 
   function setClip(rec) {
     if (clip && clip.url) URL.revokeObjectURL(clip.url);
-    if (clip && clip.tracing && !clip.saved && !clip.saving) clip.cancelled = true; // nobody will see it
+    if (clip && clip.measuring && !clip.saved && !clip.saving) clip.cancelled = true; // nobody will see it
     clip = { ...rec, url: URL.createObjectURL(rec.blob), saved: false, saving: false };
     updateSaveButton();
   }
@@ -453,18 +527,19 @@
     if (recorder && recorder.state !== 'inactive') { try { recorder.stop(); } catch (_) {} }
     if (sampler) { sampler.cancel(); sampler = null; }
     playback.pause();
-    stopTrace();
     progressFill.classList.remove('run');
-    countdownEl.classList.add('hidden');
     setMode('idle');
     session = null;
     body.classList.remove('running');
     // Keep the Save button for the last swing after stopping.
     if (clip && !clip.saved) body.classList.add('has-clip');
-    mainBtn.setAttribute('aria-label', 'Start');
-    hint.textContent = 'Tap to start';
-    setStatus('Ready');
+    mainBtn.setAttribute('aria-label', 'Record');
+    setStatus();
+    countdownEl.classList.add('hidden');
+    updateSaveButton();
+    updateReplayInfo();
     releaseWakeLock();
+    nav.drop('session');
   }
 
   mainBtn.addEventListener('click', () => {
@@ -477,41 +552,36 @@
   function updateSaveButton() {
     const busy = !!(clip && clip.saving);
     const done = !!(clip && clip.saved);
-    saveBtn.classList.toggle('busy', busy);
-    saveBtn.classList.toggle('done', done);
     saveBtn.disabled = !clip || busy || done;
-    saveBtn.setAttribute('aria-label', done ? 'Saved' : busy ? 'Saving' : 'Save this swing');
-    saveCaption.textContent = done ? 'Saved' : busy ? 'Saving' : 'Save';
+    saveBtn.classList.toggle('done', done);
+    saveCaption.textContent = done ? 'saved' : busy ? 'saving' : session ? 'save' : 'save last swing';
   }
 
   saveBtn.addEventListener('click', async () => {
     const c = clip;
     if (!c || c.saving || c.saved) return;
-    if (!cloud.signedIn) {
-      toast('Sign in from Swings to save', 'err', 3000);
-      return;
-    }
     c.saving = true;
     updateSaveButton();
     try {
-      const thumb = await tracer.makeThumbnail(c.sample, c.trace, true);
-      const row = await cloud.saveSwing({
+      const thumb = await analyzer.makeThumbnail(c.sample, c.timing);
+      const had = c.timing || null;
+      const row = await store.saveSwing({
         video: c.blob,
         thumb,
         recordedAt: c.recordedAt,
         durationMs: c.durationMs,
-        trace: c.trace || null,
         facing: c.facing,
+        timing: had,
       });
       c.row = row;
       c.saved = true;
-      // Trace still being worked out? traceClip() adds it to the saved swing when ready.
+      if (c.timing && !had) saveTiming(c, row); // finished while we were saving
       const localThumb = thumb ? URL.createObjectURL(thumb) : null;
       gallery.addSaved(row, localThumb);
       setGalleryThumb(localThumb, true, c.facing);
-      if (clip === c) toast('Saved to your swings', 'ok');
+      if (clip === c) toast('Saved on this phone', 'ok');
     } catch (e) {
-      toast(e.auth ? 'Sign in again from Swings to save' : 'Couldn\'t save. Check your connection.', 'err', 3500);
+      toast(e && e.name === 'QuotaExceededError' ? 'Your phone is out of space. Delete some swings.' : 'Couldn\'t save this swing. Try again.', 'err', 3500);
     } finally {
       c.saving = false;
       if (clip === c) {
@@ -536,30 +606,30 @@
     galleryBtn.classList.toggle('fresh', !!fresh);
   }
 
-  galleryBtn.addEventListener('click', () => {
-    stopSession();
+  galleryBtn.addEventListener('click', async () => {
     galleryBtn.classList.remove('fresh');
+    await nav.ready;
     gallery.open();
+    updateMetronome();
   });
 
   gallery.configure({
+    onClosed: () => updateMetronome(),
     getSettings: () => settings,
-    setSetting: (k, v) => { settings[k] = v; saveSettings(); updateTraceBtn(); },
+    setSetting: (k, v) => { settings[k] = v; saveSettings(); updateReplayInfo(); },
     onChanged: (latest, url) => setGalleryThumb(latest ? url : null, false, latest && latest.facing),
   });
 
   async function loadLatestThumb() {
-    if (!cloud.signedIn) { setGalleryThumb(null); return; }
     try {
-      const latest = await cloud.latestSwing();
-      if (!latest || !latest.thumb_path) { setGalleryThumb(null); return; }
-      const urls = await cloud.signUrls([latest.thumb_path]);
-      setGalleryThumb(urls[latest.thumb_path] || null, false, latest.facing);
+      const latest = (await store.listLocal())[0];
+      setGalleryThumb(latest && latest.thumb ? URL.createObjectURL(latest.thumb) : null, false, latest && latest.facing);
     } catch (_) {}
   }
 
   // Stop when the app goes to the background; restart camera on return.
   document.addEventListener('visibilitychange', () => {
+    updateMetronome();
     if (document.hidden) {
       stopSession();
       stopCamera();
@@ -576,11 +646,12 @@
     settings.facing = isFront() ? 'environment' : 'user';
     saveSettings();
     applyMirror();
-    const ok = await startCamera();
-    if (ok) toast(isFront() ? 'Front camera' : 'Back camera');
+    if (await startCamera()) toast(isFront() ? 'Front camera' : 'Back camera');
   });
 
   function renderSettings() {
+    renderMetronome();
+    renderMode();
     document.querySelectorAll('.row[data-key]').forEach((row) => {
       const key = row.dataset.key;
       const min = Number(row.dataset.min), max = Number(row.dataset.max);
@@ -599,16 +670,11 @@
     document.querySelectorAll('input[type=checkbox][data-key]').forEach((input) => {
       input.checked = !!settings[input.dataset.key];
     });
+    $('triggerSeg').style.display = watcher.supported ? '' : 'none';
+    document.querySelector('.row[data-key=countdown]').style.opacity = autoMode() ? '0.4' : '1';
     // Slow-mo speed only matters when slow-mo is on.
     const speedRow = document.querySelector('.seg[data-key=slowSpeed]').closest('.row');
     speedRow.style.opacity = settings.slowmo === 'off' ? '0.4' : '1';
-    renderAccount();
-  }
-
-  function renderAccount() {
-    const s = cloud.session;
-    $('accountLabel').textContent = s ? `Signed in as ${s.user_name}` : 'Not signed in';
-    $('accountBtn').textContent = s ? 'Sign out' : 'Sign in';
   }
 
   document.querySelectorAll('.row[data-key]').forEach((row) => {
@@ -655,17 +721,6 @@
   });
 
 
-  $('accountBtn').addEventListener('click', async () => {
-    if (cloud.signedIn) {
-      await cloud.signOut();
-      setGalleryThumb(null);
-      renderAccount();
-      toast('Signed out');
-    } else {
-      cloud.signIn();
-    }
-  });
-
   $('resetBtn').addEventListener('click', () => {
     if (settings.quality !== DEFAULTS.quality || settings.fps !== DEFAULTS.fps) cameraDirty = true;
     settings = { ...DEFAULTS, facing: settings.facing };
@@ -674,37 +729,35 @@
     applyMirror();
   });
 
-  $('settingsBtn').addEventListener('click', () => {
+  $('settingsBtn').addEventListener('click', async () => {
     if (session) return;
+    await nav.ready;
+    if (!settingsSheet.classList.contains('hidden')) return;
     cameraDirty = false;
     renderSettings();
     updateCamInfo();
     settingsSheet.classList.remove('hidden');
+    nav.push('settings', async () => {
+      settingsSheet.classList.add('hidden');
+      if (cameraDirty) { cameraDirty = false; await startCamera(); }
+    });
   });
-
-  $('closeSettings').addEventListener('click', async () => {
-    settingsSheet.classList.add('hidden');
-    if (cameraDirty) { cameraDirty = false; await startCamera(); }
-  });
+  $('closeSettings').addEventListener('click', () => nav.back());
 
   // ---------- Boot ----------
-  const redirect = cloud.handleRedirect();
+  // Sign-in is gone; clear what earlier versions left on the phone.
+  try { localStorage.removeItem('golfswing.session.v1'); } catch (_) {}
   applyMirror();
   renderSettings();
   updateSaveButton();
   startCamera();
   loadLatestThumb();
-  if (redirect) {
-    if (redirect.ok) {
-      toast(`Signed in as ${cloud.session.user_name}`, 'ok', 3000);
-      gallery.open();
-    } else {
-      toast(`Sign-in failed: ${redirect.message}`, 'err', 5000);
-    }
-  }
-  updateTraceBtn();
-  // Load the tracer in the background so it's ready for the first swing.
-  setTimeout(() => tracer.prepare().catch(() => {}), 1500);
+  updateReplayInfo();
+  // Load the body tracker in the background so it's ready for the first swing.
+  setTimeout(() => {
+    if (autoMode()) watcher.prepare().catch(() => {});
+    analyzer.prepare().catch(() => {});
+  }, 1500);
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

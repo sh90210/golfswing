@@ -3,8 +3,9 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const cloud = () => window.GS.cloud;
-  const tracer = () => window.GS.tracer;
+  const store = () => window.GS.store;
+  const analyzer = () => window.GS.analyzer;
+  const nav = () => window.GS.nav;
 
   const galleryEl = $('gallery');
   const bodyEl = $('galleryBody');
@@ -12,7 +13,6 @@
 
   const playerEl = $('player');
   const pVideo = $('pVideo');
-  const pTrace = $('pTrace');
   const pLabel = $('pLabel');
   const pDelete = $('pDelete');
   const pPlay = $('pPlay');
@@ -22,24 +22,24 @@
   const pDur = $('pDur');
   const pLoading = $('pLoading');
   const pSpeed = $('pSpeed');
-  const pTraceBtn = $('pTraceBtn');
-  const pTraceLabel = $('pTraceLabel');
+  const pStrip = $('pStrip');
+  const pTempo = $('pTempo');
+  const SPOTS = [...pStrip.querySelectorAll('button')];
 
   let rows = [];
   let thumbUrls = {};
-  let thumbUrlsAt = 0;
   let current = -1;
-  let detachTrace = null;
   let objectUrl = null;
   let rate = 1;
   let loop = true;
   let duration = 0;
   let deleteArmed = null;
   let loadToken = 0;
-  let getSettings = () => ({ traceOn: true, mirror: true });
+  let getSettings = () => ({ mirror: true });
   let setSetting = () => {};
   let onChanged = () => {};
-  let tracing = null; // { row, progress } while a saved swing is being traced
+  let onClosed = () => {};
+  let measuring = null;      // the saved swing being measured right now
   const mirrored = (r) => (r.facing || 'user') !== 'environment' && !!getSettings().mirror;
 
   // ---------- Dates ----------
@@ -81,51 +81,35 @@
 
   // ---------- Gallery ----------
   async function open() {
+    if (!galleryEl.classList.contains('hidden')) return;
     galleryEl.classList.remove('hidden');
+    nav().push('gallery', close);
     await refresh();
   }
-  function close() { galleryEl.classList.add('hidden'); }
-
-  function renderSignedOut() {
-    countEl.textContent = '';
-    bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [
-      el('strong', { text: 'Save your swings' }),
-      el('span', { text: 'Sign in once with GitHub. Your swings are stored privately, and only you can see them.' }),
-      el('div', {}, [el('button', { class: 'primary', onclick: () => cloud().signIn() }, [
-        githubIcon(), document.createTextNode('Sign in with GitHub'),
-      ])]),
-    ]));
-  }
-
-  function githubIcon() {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '20'); s.setAttribute('height', '20');
-    s.setAttribute('aria-hidden', 'true');
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('fill', 'currentColor');
-    p.setAttribute('d', 'M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z');
-    s.appendChild(p);
-    return s;
-  }
+  function close() { galleryEl.classList.add('hidden'); onClosed(); }
 
   function renderMessage(title, text) {
     bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [el('strong', { text: title }), el('span', { text })]));
   }
 
   async function refresh() {
-    if (!cloud().signedIn) { renderSignedOut(); return; }
     if (!rows.length) renderMessage('Loading…', '');
+    let local;
     try {
-      rows = await cloud().listSwings();
-      if (Date.now() - thumbUrlsAt > 30 * 60 * 1000 || rows.some((r) => r.thumb_path && !thumbUrls[r.thumb_path])) {
-        thumbUrls = await cloud().signUrls(rows.map((r) => r.thumb_path));
-        thumbUrlsAt = Date.now();
-      }
-    } catch (e) {
-      if (e.auth) { renderSignedOut(); return; }
-      renderMessage('Couldn\'t load your swings', 'Check your internet connection and try again. If you haven\'t used the app for a week, your free Supabase project may be paused. Open supabase.com to restore it.');
+      local = await store().listLocal();
+    } catch (_) {
+      renderMessage('Couldn\'t open your swings', 'Chrome may be blocking storage for this app. Close it and open it again.');
       return;
     }
+    local.forEach((r) => { if (r.thumb && !thumbUrls[r.thumb_path]) thumbUrls[r.thumb_path] = URL.createObjectURL(r.thumb); });
+    setRows(local);
+  }
+
+  function setRows(next) {
+    const playing = rows[current];
+    rows = next.sort(store().newest);
+    // Keep the open swing open, even if the list around it changed.
+    if (playing) current = rows.findIndex((r) => r.id === playing.id);
     render();
     onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
   }
@@ -133,7 +117,7 @@
   function render() {
     countEl.textContent = rows.length ? `${rows.length} clip${rows.length === 1 ? '' : 's'}` : '';
     if (!rows.length) {
-      renderMessage('No saved swings yet', 'During a replay, tap Save (the cloud button) to keep that swing here.');
+      renderMessage('No saved swings yet', 'During a replay, tap Save to keep that swing on this phone.');
       return;
     }
     const groups = [];
@@ -161,24 +145,23 @@
       ]));
     });
     const total = rows.reduce((s, r) => s + (Number(r.size_bytes) || 0), 0);
-    frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB of 1 GB used` }));
+    frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB` }));
     bodyEl.replaceChildren(frag);
   }
 
   // ---------- Player ----------
-  let blobForTrace = null;
   async function play(index) {
     if (index < 0 || index >= rows.length) return;
     current = index;
     const r = rows[index];
     const token = ++loadToken;
+    if (playerEl.classList.contains('hidden')) nav().push('player', closePlayer);
     playerEl.classList.remove('hidden');
     playerEl.classList.remove('controls-hidden');
     playerEl.classList.toggle('mirror', mirrored(r));
     disarmDelete();
     const d = new Date(r.recorded_at);
-    pLabel.textContent = `${dayTitle(d)} · ${timeLabel(d)}`;
-    stopTrace();
+    pLabel.textContent = dayKey(d) === dayKey(new Date()) ? timeLabel(d) : `${dayTitle(d)}, ${timeLabel(d)}`;
     pVideo.pause();
     pVideo.removeAttribute('src');
     pLoading.classList.remove('hidden');
@@ -187,12 +170,9 @@
     pTime.textContent = '0:00';
     pSeek.value = 0;
 
+    let blob;
     try {
-      const urls = await cloud().signUrls([r.video_path], 600);
-      const res = await fetch(urls[r.video_path]);
-      if (!res.ok) throw new Error('download');
-      const blob = await res.blob();
-      blobForTrace = blob;
+      blob = await store().getVideo(r);
       if (token !== loadToken) return;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       objectUrl = URL.createObjectURL(blob);
@@ -210,10 +190,10 @@
     pVideo.loop = loop;
     pVideo.playbackRate = rate;
     pVideo.defaultPlaybackRate = rate;
-    startTrace(r);
+    renderTempo(r);
+    showSpot(null);
     try { await pVideo.play(); } catch (_) {}
-    // Swings saved before the new tracer (or without a trace) get traced now, once.
-    if (!(r.trace && r.trace.v === 5)) retrace(r, blobForTrace);
+    if (!r.timing && !r.noTiming) measureSaved(r, blob); // wasn't measured before it was saved
     pVideo.playbackRate = rate;
     updatePlayIcon();
   }
@@ -242,55 +222,51 @@
     pDur.textContent = fmt(duration);
   }
 
-  function startTrace(r) {
-    stopTrace();
-    if (r && r.trace && r.trace.v === 5 && getSettings().traceOn) detachTrace = tracer().attach(pTrace, pVideo, r.trace);
-    updateTraceLabel();
-  }
-  function stopTrace() { if (detachTrace) { detachTrace(); detachTrace = null; } }
-
-  function updateTraceLabel() {
-    const on = !!getSettings().traceOn;
-    pTraceBtn.classList.toggle('on', on);
-    pTraceBtn.setAttribute('aria-pressed', String(on));
-    const r = rows[current];
-    if (tracing && r && tracing.row === r) pTraceLabel.textContent = `Tracing ${Math.round(tracing.progress * 100)}%`;
-    else if (r && r.traceFailed) pTraceLabel.textContent = r.traceError || 'No trace';
-    else pTraceLabel.textContent = on ? 'Trace on' : 'Trace off';
-  }
-
-  pTraceBtn.addEventListener('click', () => {
-    setSetting('traceOn', !getSettings().traceOn);
-    startTrace(rows[current]);
-  });
-
-  async function retrace(r, blob) {
-    if (!blob || tracing) return;
-    tracing = { row: r, progress: 0 };
-    updateTraceLabel();
+  async function measureSaved(r, blob) {
+    if (measuring) return;
+    measuring = r;
+    renderTempo(r);
+    const open = () => rows[current] === r && !playerEl.classList.contains('hidden');
     try {
-      const trace = await tracer().analyzeClip(blob, {
-        fps: 30,
-        durationSec: (r.duration_ms || 4000) / 1000,
-        onProgress: (p) => { if (tracing) { tracing.progress = p; updateTraceLabel(); } },
-        isCancelled: () => playerEl.classList.contains('hidden'),
-      });
-      if (trace) {
-        r.trace = trace;
-        cloud().updateSwing(r.id, { trace }).catch(() => {});
-      } else if (!playerEl.classList.contains('hidden')) { r.traceFailed = true; r.traceError = tracer().lastError; }
-    } catch (_) {
-      r.traceFailed = true;
-      r.traceError = 'Tracer didn\'t load';
-    } finally {
-      tracing = null;
-      if (rows[current] === r && !playerEl.classList.contains('hidden')) startTrace(r);
-    }
+      const timing = await analyzer().measureClip(blob, { durationSec: (r.duration_ms || 4000) / 1000, isCancelled: () => !open() });
+      if (timing) { r.timing = timing; store().updateSwing(r, { timing }).catch(() => {}); }
+      else if (open()) r.noTiming = true;
+    } catch (_) { r.noTiming = true; }
+    measuring = null;
+    if (open()) renderTempo(r);
+    else if (!playerEl.classList.contains('hidden')) play(current); // moved to another swing meanwhile
   }
+
+  // ---------- Key positions and tempo ----------
+  function spotTimes(r) {
+    const t = r && r.timing;
+    if (!t) return null;
+    const last = Math.max(0, (duration || t.finish) - 0.05);
+    return { address: Math.max(0, t.start - 0.05), top: t.top, impact: t.impact, finish: Math.min(t.finish, last) };
+  }
+
+  function renderTempo(r) {
+    const t = r.timing;
+    pTempo.textContent = t ? `Tempo ${t.ratio.toFixed(1)}` : measuring === r ? 'Measuring…' : '';
+    pTempo.classList.toggle('hidden', !pTempo.textContent);
+    pStrip.classList.toggle('hidden', !t);
+  }
+
+  function showSpot(k) {
+    SPOTS.forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+  }
+
+  pStrip.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    const times = b && spotTimes(rows[current]);
+    if (!times) return;
+    pVideo.pause();
+    pVideo.currentTime = Math.max(0.001, times[b.dataset.k]);
+    showSpot(b.dataset.k);
+  });
 
   function closePlayer() {
     loadToken++;
-    stopTrace();
     pVideo.pause();
     pVideo.removeAttribute('src');
     pVideo.load();
@@ -303,6 +279,7 @@
     const paused = pVideo.paused;
     pPlay.classList.toggle('paused', paused);
     pPlay.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    if (!paused) showSpot(null);
   }
 
   pPlay.addEventListener('click', () => {
@@ -322,17 +299,19 @@
   let seeking = false;
   pSeek.addEventListener('input', () => {
     seeking = true;
+    showSpot(null);
     pVideo.pause();
     if (duration) pVideo.currentTime = (pSeek.value / 1000) * duration;
     pTime.textContent = fmt(pVideo.currentTime);
   });
   pSeek.addEventListener('change', () => { seeking = false; });
 
-  pSpeed.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    rate = Number(b.dataset.v);
-    pSpeed.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  // Each tap: normal, half, quarter speed.
+  const RATES = [1, 0.5, 0.25];
+  pSpeed.addEventListener('click', () => {
+    rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+    $('pSpeedLabel').textContent = { 1: '1× speed', 0.5: '½× speed', 0.25: '¼× speed' }[rate];
+    pSpeed.classList.toggle('on', rate !== 1);
     pVideo.defaultPlaybackRate = rate;
     pVideo.playbackRate = rate;
   });
@@ -365,15 +344,15 @@
     if (!r) return;
     pDelete.disabled = true;
     try {
-      await cloud().deleteSwing(r);
+      await store().deleteSwing(r);
       rows.splice(current, 1);
       render();
       onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
       if (rows.length) play(Math.min(current, rows.length - 1));
-      else closePlayer();
+      else nav().back();
     } catch (_) {
       pLoading.classList.remove('hidden');
-      pLoading.textContent = 'Couldn\'t delete. Check your connection.';
+      pLoading.textContent = 'Couldn\'t delete this swing. Try again.';
       setTimeout(() => { pLoading.classList.add('hidden'); pLoading.textContent = 'Loading…'; }, 2500);
     } finally {
       pDelete.disabled = false;
@@ -393,7 +372,7 @@
   let touchX = null, touchY = null;
   playerEl.addEventListener('touchstart', (e) => {
     swiped = false;
-    if (e.target.closest('.p-panel')) { touchX = null; return; }
+    if (e.target.closest('.p-bottom, .p-top')) { touchX = null; return; }
     touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
   }, { passive: true });
   playerEl.addEventListener('touchend', (e) => {
@@ -408,8 +387,8 @@
     }
   }, { passive: true });
 
-  $('pClose').addEventListener('click', closePlayer);
-  $('galleryBack').addEventListener('click', close);
+  $('pClose').addEventListener('click', () => nav().back());
+  $('galleryBack').addEventListener('click', () => nav().back());
 
   // Let the main app know a swing was just saved so the gallery is fresh next time.
   function addSaved(row, localThumbUrl) {
@@ -430,6 +409,7 @@
       if (o.getSettings) getSettings = o.getSettings;
       if (o.setSetting) setSetting = o.setSetting;
       if (o.onChanged) onChanged = o.onChanged;
+      if (o.onClosed) onClosed = o.onClosed;
     },
   };
 })();
