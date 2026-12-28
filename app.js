@@ -2,11 +2,14 @@
   'use strict';
 
   const cloud = window.GS.cloud;
+  const store = window.GS.store;
+  const watcher = window.GS.watcher;
   const tracer = window.GS.tracer;
   const gallery = window.GS.gallery;
 
   // ---------- Settings ----------
   const DEFAULTS = {
+    trigger: 'auto',    // 'auto' = record when you swing, 'timer' = record after a countdown
     countdown: 3,       // seconds before recording
     record: 4,          // seconds of recording
     replays: 2,         // number of replays
@@ -38,6 +41,8 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {}
   }
   let settings = loadSettings();
+  const autoMode = () => settings.trigger === 'auto' && watcher.supported && !autoBroken;
+  let autoBroken = false; // set if this phone turns out not to manage auto mode
   const isFront = () => settings.facing !== 'environment';
 
   // ---------- Elements ----------
@@ -346,7 +351,7 @@
       c.trace = null;
       if (!tracerWarned) {
         tracerWarned = true;
-        toast('Couldn\'t load the swing tracer. It needs internet the first time.', 'err', 4000);
+        toast('Couldn\'t load the swing tracer. Connect to the internet once and reopen the app.', 'err', 4000);
       }
     }).finally(async () => {
       c.tracing = false;
@@ -354,7 +359,7 @@
       if (clip === c) { updateTraceBtn(); showTrace(); }
       // If the swing was already saved, add its trace now.
       if (c.row && c.trace) {
-        try { await cloud.updateSwing(c.row.id, { trace: c.trace }); c.row.trace = c.trace; } catch (_) {}
+        try { c.row.trace = c.trace; await store.updateSwing(c.row, { trace: c.trace }); } catch (_) {}
       }
     });
   }
@@ -402,6 +407,53 @@
     countdownEl.textContent = '';
   }
 
+  // ---------- Auto mode: wait for a swing ----------
+  const WATCH_TEXT = { away: 'Step into view', far: 'Fit your whole body in', ready: 'Ready, swing away' };
+  async function watchForSwing(s) {
+    const abort = new AbortController();
+    const wake = () => abort.abort();
+    s.wakers.add(wake);
+    let cued = false;
+    setStatus('Getting ready…');
+    try {
+      for (let tries = 0; !s.cancelled; tries++) {
+        try {
+          const track = stream.getVideoTracks()[0];
+          const fps = (track && track.getSettings().frameRate) || Number(settings.fps);
+          const clipped = await watcher.watch(preview, {
+            length: settings.record,
+            fps: Math.round(fps),
+            bitrate: bitrateFor(Number(settings.quality)) * (fps > 40 ? 1.5 : 1),
+            signal: abort.signal,
+            onState(state) {
+              setStatus(WATCH_TEXT[state]);
+              if (state === 'ready' && !cued) { cued = true; beep(880, 0.12); }
+            },
+            onSwing() { setStatus('Got it'); setMode('recording'); },
+          });
+          if (!clipped) return null;
+          return {
+            blob: clipped.blob,
+            sample: clipped.sample,
+            recordedAt: new Date(),
+            durationMs: clipped.durationSec * 1000,
+            facing: settings.facing,
+          };
+        } catch (e) {
+          console.warn('Auto mode failed', e);
+          setMode('idle');
+          if (tries < 3) continue;   // another video format may work
+          autoBroken = true;
+          toast('Auto mode doesn\'t work on this phone. Using the countdown.', 'err', 4000);
+          return null;
+        }
+      }
+      return null;
+    } finally {
+      s.wakers.delete(wake);
+    }
+  }
+
   // ---------- Session loop ----------
   async function startSession() {
     if (session || !stream) return;
@@ -416,6 +468,21 @@
     hint.textContent = 'Tap to stop';
 
     while (!s.cancelled) {
+      if (autoMode()) {
+        const rec = await watchForSwing(s);
+        if (s.cancelled) break;
+        setMode('idle');
+        if (!rec) continue;
+        swingCount++;
+        swingCountEl.textContent = `Swing ${swingCount}`;
+        swingCountEl.classList.remove('hidden');
+        setClip(rec);
+        traceClip(clip);
+        beep(660, 0.12, 0.25);
+        await replayClip(clip, s);
+        continue;
+      }
+
       await runCountdown(s);
       if (s.cancelled) break;
 
@@ -487,31 +554,29 @@
   saveBtn.addEventListener('click', async () => {
     const c = clip;
     if (!c || c.saving || c.saved) return;
-    if (!cloud.signedIn) {
-      toast('Sign in from Swings to save', 'err', 3000);
-      return;
-    }
     c.saving = true;
     updateSaveButton();
     try {
       const thumb = await tracer.makeThumbnail(c.sample, c.trace, true);
-      const row = await cloud.saveSwing({
+      const usedTrace = c.trace || null;
+      const row = await store.saveSwing({
         video: c.blob,
         thumb,
         recordedAt: c.recordedAt,
         durationMs: c.durationMs,
-        trace: c.trace || null,
+        trace: usedTrace,
         facing: c.facing,
       });
       c.row = row;
       c.saved = true;
-      // Trace still being worked out? traceClip() adds it to the saved swing when ready.
+      // Trace still being worked out? traceClip() adds it when ready. Finished mid-save? Add it now.
+      if (c.trace && !usedTrace) { row.trace = c.trace; store.updateSwing(row, { trace: c.trace }).catch(() => {}); }
       const localThumb = thumb ? URL.createObjectURL(thumb) : null;
       gallery.addSaved(row, localThumb);
       setGalleryThumb(localThumb, true, c.facing);
       if (clip === c) toast('Saved to your swings', 'ok');
     } catch (e) {
-      toast(e.auth ? 'Sign in again from Swings to save' : 'Couldn\'t save. Check your connection.', 'err', 3500);
+      toast(e && e.name === 'QuotaExceededError' ? 'Your phone is out of space. Delete some swings.' : 'Couldn\'t save this swing. Try again.', 'err', 3500);
     } finally {
       c.saving = false;
       if (clip === c) {
@@ -549,12 +614,9 @@
   });
 
   async function loadLatestThumb() {
-    if (!cloud.signedIn) { setGalleryThumb(null); return; }
     try {
-      const latest = await cloud.latestSwing();
-      if (!latest || !latest.thumb_path) { setGalleryThumb(null); return; }
-      const urls = await cloud.signUrls([latest.thumb_path]);
-      setGalleryThumb(urls[latest.thumb_path] || null, false, latest.facing);
+      const latest = (await store.listLocal())[0];
+      setGalleryThumb(latest && latest.thumb ? URL.createObjectURL(latest.thumb) : null, false, latest && latest.facing);
     } catch (_) {}
   }
 
@@ -599,6 +661,8 @@
     document.querySelectorAll('input[type=checkbox][data-key]').forEach((input) => {
       input.checked = !!settings[input.dataset.key];
     });
+    $('triggerSeg').style.display = watcher.supported ? '' : 'none';
+    document.querySelector('.row[data-key=countdown]').style.opacity = autoMode() ? '0.4' : '1';
     // Slow-mo speed only matters when slow-mo is on.
     const speedRow = document.querySelector('.seg[data-key=slowSpeed]').closest('.row');
     speedRow.style.opacity = settings.slowmo === 'off' ? '0.4' : '1';
@@ -607,7 +671,7 @@
 
   function renderAccount() {
     const s = cloud.session;
-    $('accountLabel').textContent = s ? `Signed in as ${s.user_name}` : 'Not signed in';
+    $('accountLabel').textContent = s ? `Older cloud swings: ${s.user_name}` : 'Older cloud swings';
     $('accountBtn').textContent = s ? 'Sign out' : 'Sign in';
   }
 
@@ -658,7 +722,6 @@
   $('accountBtn').addEventListener('click', async () => {
     if (cloud.signedIn) {
       await cloud.signOut();
-      setGalleryThumb(null);
       renderAccount();
       toast('Signed out');
     } else {
@@ -704,7 +767,10 @@
   }
   updateTraceBtn();
   // Load the tracer in the background so it's ready for the first swing.
-  setTimeout(() => tracer.prepare().catch(() => {}), 1500);
+  setTimeout(() => {
+    if (autoMode()) watcher.prepare().catch(() => {});
+    tracer.prepare().catch(() => {});
+  }, 1500);
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

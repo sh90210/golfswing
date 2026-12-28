@@ -57,7 +57,7 @@
         <button id="mainBtn" class="main-btn" aria-label="Start"><span class="inner"></span></button>
         <div class="side save-side">
           <button id="saveBtn" class="save-btn" aria-label="Save this swing">
-            <svg class="i-save" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.34 9.5 4 4 0 0 0 6.5 19"/><path d="M12 12v8"/><path d="M8.5 15.5 12 12l3.5 3.5"/></svg>
+            <svg class="i-save" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg>
             <svg class="i-done" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg>
             <span class="spinner" aria-hidden="true"></span>
           </button>
@@ -131,6 +131,17 @@
       <button id="closeSettings" class="text-btn">Done</button>
     </div>
     <div class="sheet-body">
+      <h3>Recording</h3>
+      <div class="group" id="triggerSeg">
+        <div class="row col">
+          <span class="label">Start recording</span>
+          <div class="seg" data-key="trigger">
+            <button data-v="auto">When I swing</button><button data-v="timer">After a countdown</button>
+          </div>
+        </div>
+      </div>
+      <p class="note">"When I swing" spots full swings by itself, practice swings included. Use the countdown for putts and short chips.</p>
+
       <h3>Timing</h3>
       <div class="group">
         <div class="row" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="s">
@@ -138,7 +149,7 @@
           <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
         </div>
         <div class="row" data-key="record" data-min="1" data-max="10" data-step="0.5" data-unit="s">
-          <span class="label">Recording length</span>
+          <span class="label">Clip length</span>
           <div class="stepper"><button class="dec" aria-label="Less">−</button><span class="val"></span><button class="inc" aria-label="More">+</button></div>
         </div>
         <div class="row" data-key="replays" data-min="1" data-max="5" data-step="1" data-unit="×">
@@ -197,7 +208,7 @@
         </div>
       </div>
 
-      <h3>Account</h3>
+      <h3>Cloud</h3>
       <div class="group">
         <div class="row">
           <span id="accountLabel" class="label">Not signed in</span>
@@ -206,11 +217,15 @@
       </div>
 
       <button id="resetBtn" class="reset-btn">Reset settings to defaults</button>
-      <p class="note">Unsaved swings stay on your phone and are replaced by the next one. Saved swings are stored privately in your Supabase account.</p>
+      <p class="note">Everything stays on this phone. An unsaved swing is replaced by the next one. Clearing Chrome's data for this app deletes your saved swings.</p>
     </div>
   </section>
 
+  <script src="vendor/mp4-muxer.js"></script>
   <script src="supabase.js"></script>
+  <script src="store.js"></script>
+  <script src="detector.js"></script>
+  <script src="watcher.js"></script>
   <script src="tracer.js"></script>
   <script src="gallery.js"></script>
   <script src="app.js"></script>

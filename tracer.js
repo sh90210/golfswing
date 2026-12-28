@@ -9,10 +9,10 @@
 (() => {
   'use strict';
 
-  const MP_VERSION = '0.10.14';
-  const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
-  const MODEL_FULL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
-  const MODEL_LITE = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+  // Bundled with the app, so it works with no internet.
+  const MP_BASE = new URL('vendor/mediapipe/', document.baseURI).href;
+  const MODEL_FULL = `${MP_BASE}pose_landmarker_full.task`;
+  const MODEL_LITE = `${MP_BASE}pose_landmarker_lite.task`;
 
   const RED = '#ff3b30';
   const GREEN = '#34c759';
@@ -25,9 +25,9 @@
   function prepare() {
     if (posePromise) return posePromise;
     posePromise = (async () => {
-      const mod = await import(`${MP_BASE}/vision_bundle.mjs`);
+      const mod = await import(`${MP_BASE}vision_bundle.mjs`);
       const lib = mod.PoseLandmarker ? mod : mod.default;
-      const fileset = await lib.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+      const fileset = { wasmLoaderPath: `${MP_BASE}vision_wasm_internal.js`, wasmBinaryPath: `${MP_BASE}vision_wasm_internal.wasm` };
       const make = (model, delegate) => lib.PoseLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: model, delegate },
         runningMode: 'VIDEO',

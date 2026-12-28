@@ -4,6 +4,7 @@
 
   const $ = (id) => document.getElementById(id);
   const cloud = () => window.GS.cloud;
+  const store = () => window.GS.store;
   const tracer = () => window.GS.tracer;
 
   const galleryEl = $('gallery');
@@ -26,6 +27,7 @@
   const pTraceLabel = $('pTraceLabel');
 
   let rows = [];
+  let cloudProblem = false;
   let thumbUrls = {};
   let thumbUrlsAt = 0;
   let current = -1;
@@ -86,46 +88,43 @@
   }
   function close() { galleryEl.classList.add('hidden'); }
 
-  function renderSignedOut() {
-    countEl.textContent = '';
-    bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [
-      el('strong', { text: 'Save your swings' }),
-      el('span', { text: 'Sign in once with GitHub. Your swings are stored privately, and only you can see them.' }),
-      el('div', {}, [el('button', { class: 'primary', onclick: () => cloud().signIn() }, [
-        githubIcon(), document.createTextNode('Sign in with GitHub'),
-      ])]),
-    ]));
-  }
-
-  function githubIcon() {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '20'); s.setAttribute('height', '20');
-    s.setAttribute('aria-hidden', 'true');
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('fill', 'currentColor');
-    p.setAttribute('d', 'M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z');
-    s.appendChild(p);
-    return s;
-  }
-
   function renderMessage(title, text) {
     bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [el('strong', { text: title }), el('span', { text })]));
   }
 
   async function refresh() {
-    if (!cloud().signedIn) { renderSignedOut(); return; }
     if (!rows.length) renderMessage('Loading…', '');
+    let local;
     try {
-      rows = await cloud().listSwings();
-      if (Date.now() - thumbUrlsAt > 30 * 60 * 1000 || rows.some((r) => r.thumb_path && !thumbUrls[r.thumb_path])) {
-        thumbUrls = await cloud().signUrls(rows.map((r) => r.thumb_path));
-        thumbUrlsAt = Date.now();
-      }
-    } catch (e) {
-      if (e.auth) { renderSignedOut(); return; }
-      renderMessage('Couldn\'t load your swings', 'Check your internet connection and try again. If you haven\'t used the app for a week, your free Supabase project may be paused. Open supabase.com to restore it.');
+      local = await store().listLocal();
+    } catch (_) {
+      renderMessage('Couldn\'t open your swings', 'Chrome may be blocking storage for this app. Close it and open it again.');
       return;
     }
+    local.forEach((r) => { if (r.thumb && !thumbUrls[r.thumb_path]) thumbUrls[r.thumb_path] = URL.createObjectURL(r.thumb); });
+    const oldCloud = cloud().signedIn ? rows.filter((r) => !r.local) : [];
+    setRows([...local, ...oldCloud]);
+    if (!cloud().signedIn) { cloudProblem = false; return; }
+    // Cloud swings arrive a moment later, and a problem there never hides the ones on the phone.
+    try {
+      const remote = await store().listCloud();
+      if (Date.now() - thumbUrlsAt > 30 * 60 * 1000 || remote.some((r) => r.thumb_path && !thumbUrls[r.thumb_path])) {
+        Object.assign(thumbUrls, await cloud().signUrls(remote.map((r) => r.thumb_path)));
+        thumbUrlsAt = Date.now();
+      }
+      cloudProblem = false;
+      setRows([...rows.filter((r) => r.local), ...remote]);
+    } catch (_) {
+      cloudProblem = true;
+      render();
+    }
+  }
+
+  function setRows(next) {
+    const playing = rows[current];
+    rows = next.sort(store().newest);
+    // Keep the open swing open, even if the list around it changed.
+    if (playing) current = rows.findIndex((r) => r.id === playing.id);
     render();
     onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
   }
@@ -133,7 +132,7 @@
   function render() {
     countEl.textContent = rows.length ? `${rows.length} clip${rows.length === 1 ? '' : 's'}` : '';
     if (!rows.length) {
-      renderMessage('No saved swings yet', 'During a replay, tap Save (the cloud button) to keep that swing here.');
+      renderMessage('No saved swings yet', 'During a replay, tap Save to keep that swing on this phone.');
       return;
     }
     const groups = [];
@@ -161,7 +160,8 @@
       ]));
     });
     const total = rows.reduce((s, r) => s + (Number(r.size_bytes) || 0), 0);
-    frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB of 1 GB used` }));
+    frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB` }));
+    if (cloudProblem) frag.appendChild(el('p', { class: 'g-foot', text: 'Older cloud swings couldn\'t be loaded. Your free Supabase project may be paused; open supabase.com to restore it.' }));
     bodyEl.replaceChildren(frag);
   }
 
@@ -188,10 +188,7 @@
     pSeek.value = 0;
 
     try {
-      const urls = await cloud().signUrls([r.video_path], 600);
-      const res = await fetch(urls[r.video_path]);
-      if (!res.ok) throw new Error('download');
-      const blob = await res.blob();
+      const blob = await store().getVideo(r);
       blobForTrace = blob;
       if (token !== loadToken) return;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -277,7 +274,7 @@
       });
       if (trace) {
         r.trace = trace;
-        cloud().updateSwing(r.id, { trace }).catch(() => {});
+        store().updateSwing(r, { trace }).catch(() => {});
       } else if (!playerEl.classList.contains('hidden')) { r.traceFailed = true; r.traceError = tracer().lastError; }
     } catch (_) {
       r.traceFailed = true;
@@ -365,7 +362,7 @@
     if (!r) return;
     pDelete.disabled = true;
     try {
-      await cloud().deleteSwing(r);
+      await store().deleteSwing(r);
       rows.splice(current, 1);
       render();
       onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
@@ -373,7 +370,7 @@
       else closePlayer();
     } catch (_) {
       pLoading.classList.remove('hidden');
-      pLoading.textContent = 'Couldn\'t delete. Check your connection.';
+      pLoading.textContent = 'Couldn\'t delete this swing. Try again.';
       setTimeout(() => { pLoading.classList.add('hidden'); pLoading.textContent = 'Loading…'; }, 2500);
     } finally {
       pDelete.disabled = false;
