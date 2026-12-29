@@ -5,6 +5,7 @@
   const watcher = window.GS.watcher;
   const metronome = window.GS.metronome;
   const nav = window.GS.nav;
+  const undo = window.GS.undo;
   const analyzer = window.GS.analyzer;
   const gallery = window.GS.gallery;
 
@@ -39,6 +40,7 @@
     }
   }
   function saveSettings() {
+    undo.hide(); // a new choice was made, so there's nothing to go back to
     try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {}
   }
   let settings = loadSettings();
@@ -61,6 +63,7 @@
   const progressFill = $('progressFill');
   const mainBtn = $('mainBtn');
   const message = $('message');
+  const messageTitle = $('messageTitle');
   const messageText = $('messageText');
   const retryBtn = $('retryBtn');
   const settingsSheet = $('settings');
@@ -165,7 +168,7 @@
     stopCamera();
     mainBtn.disabled = true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showMessage('This browser can\'t use the camera. Open the app in Chrome over https.', false);
+      showMessage('This browser can\'t use the camera', 'Open the app in Chrome instead.');
       return false;
     }
     const h = Number(settings.quality);
@@ -190,13 +193,7 @@
         throw e;
       });
     } catch (err) {
-      const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-      showMessage(
-        denied
-          ? 'Camera access is blocked. Allow camera for this site in Chrome (tap the icon left of the address), then try again.'
-          : 'Couldn\'t start the camera. Close other apps using it and try again.',
-        true
-      );
+      await explainCamera(err);
       return false;
     }
     preview.srcObject = stream;
@@ -217,9 +214,37 @@
       : '';
   }
 
-  function showMessage(text, canRetry) {
+  // Say what's wrong and exactly where to fix it.
+  async function explainCamera(err) {
+    const name = err && err.name;
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      showMessage('No camera found', 'Golf Swing needs a phone with a camera.', 'Try again');
+      return;
+    }
+    if (name !== 'NotAllowedError' && name !== 'SecurityError') {
+      showMessage('The camera won\'t start', 'Another app may be using it. Close that app, then try again.', 'Try again');
+      return;
+    }
+    let canAsk = false; // the question was only dismissed, so it can be asked again
+    try { canAsk = (await navigator.permissions.query({ name: 'camera' })).state === 'prompt'; } catch (_) {}
+    if (canAsk) {
+      showMessage('Golf Swing needs your camera', 'It records your swing so you can watch it back. Videos stay on this phone.', 'Turn on camera');
+      return;
+    }
+    const android = /Android/.test(navigator.userAgent);
+    const installed = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+    showMessage('The camera is blocked',
+      !android ? 'Allow the camera for this app in your browser\'s settings, then try again.'
+        : installed ? `Open Chrome and tap ⋮, then Settings, Site settings, Camera. Allow ${location.hostname}, then come back here.`
+          : 'Tap the icon to the left of the web address, then Permissions, and allow the camera.',
+      'Try again');
+  }
+
+  function showMessage(title, text, button = '') {
+    messageTitle.textContent = title;
     messageText.textContent = text;
-    retryBtn.classList.toggle('hidden', !canRetry);
+    retryBtn.textContent = button;
+    retryBtn.classList.toggle('hidden', !button);
     message.classList.remove('hidden');
   }
   function hideMessage() { message.classList.add('hidden'); }
@@ -622,6 +647,7 @@
 
   gallery.configure({
     onClosed: () => updateMetronome(),
+    onDeleteFailed: () => { toast('Couldn\'t delete. Your swings are still in the gallery.', 'err', 3500); loadLatestThumb(); },
     getSettings: () => settings,
     setSetting: (k, v) => { settings[k] = v; saveSettings(); updateReplayInfo(); },
     onChanged: (latest, url) => setGalleryThumb(latest ? url : null, false, latest && latest.facing),
@@ -680,10 +706,10 @@
       input.checked = !!settings[input.dataset.key];
     });
     $('triggerSeg').style.display = watcher.supported ? '' : 'none';
-    document.querySelector('.row[data-key=countdown]').style.opacity = autoMode() ? '0.4' : '1';
-    // Slow-mo speed only matters when slow-mo is on.
+    // Only show what applies: no countdown in auto mode, no slow-mo speed without slow-mo.
+    document.querySelector('.row[data-key=countdown]').classList.toggle('hidden', autoMode());
     const speedRow = document.querySelector('.seg[data-key=slowSpeed]').closest('.row');
-    speedRow.style.opacity = settings.slowmo === 'off' ? '0.4' : '1';
+    speedRow.classList.toggle('hidden', settings.slowmo === 'off');
   }
 
   document.querySelectorAll('.row[data-key]').forEach((row) => {
@@ -731,11 +757,16 @@
 
 
   $('resetBtn').addEventListener('click', () => {
-    if (settings.quality !== DEFAULTS.quality || settings.fps !== DEFAULTS.fps) cameraDirty = true;
-    settings = { ...DEFAULTS, facing: settings.facing };
-    saveSettings();
-    renderSettings();
-    applyMirror();
+    const before = settings;
+    const use = (next) => {
+      if (next.quality !== settings.quality || next.fps !== settings.fps) cameraDirty = true;
+      settings = next;
+      saveSettings();
+      renderSettings();
+      applyMirror();
+    };
+    use({ ...DEFAULTS, facing: before.facing });
+    undo.show('Settings reset', () => { use(before); $('resetBtn').focus({ preventScroll: true }); });
   });
 
   $('settingsBtn').addEventListener('click', async () => {
@@ -748,6 +779,7 @@
     settingsSheet.classList.remove('hidden');
     nav.push('settings', async () => {
       settingsSheet.classList.add('hidden');
+      undo.hide();
       if (cameraDirty) { cameraDirty = false; await startCamera(); }
     });
   });

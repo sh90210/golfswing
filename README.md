@@ -23,6 +23,7 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 - `analyzer.js`: finds the hands in a finished clip (MediaPipe Pose, bundled) so `timing.js` can measure the tempo; also makes thumbnails
 - `metronome.js`: the metronome
 - `nav.js`: makes the phone's Back button step back inside the app
+- `undo.js`: the Undo bar after deleting swings or resetting settings
 - `timing.js`: start, top and impact from the hand positions, for the tempo number and key positions
 - `watcher.js`: auto mode. Compresses the camera into a rolling buffer of the last few seconds and cuts an MP4 around each swing
 - `pose-worker.js`: light body tracking on the live picture, off the main thread

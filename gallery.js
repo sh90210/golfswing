@@ -6,6 +6,7 @@
   const store = () => window.GS.store;
   const analyzer = () => window.GS.analyzer;
   const nav = () => window.GS.nav;
+  const undo = () => window.GS.undo;
 
   const galleryEl = $('gallery');
   const bodyEl = $('galleryBody');
@@ -33,12 +34,12 @@
   let rate = 1;
   let loop = true;
   let duration = 0;
-  let deleteArmed = null;
   let loadToken = 0;
   let getSettings = () => ({ mirror: true });
   let setSetting = () => {};
   let onChanged = () => {};
   let onClosed = () => {};
+  let onDeleteFailed = () => {};
   let measuring = null;      // the saved swing being measured right now
   const mirrored = (r) => (r.facing || 'user') !== 'environment' && !!getSettings().mirror;
 
@@ -91,7 +92,7 @@
     nav().push('gallery', close);
     await refresh();
   }
-  function close() { galleryEl.classList.add('hidden'); onClosed(); }
+  function close() { galleryEl.classList.add('hidden'); finishDeleting(); onClosed(); }
 
   function renderMessage(title, text) {
     bodyEl.replaceChildren(el('div', { class: 'g-empty' }, [el('strong', { text: title }), el('span', { text })]));
@@ -107,7 +108,7 @@
       return;
     }
     local.forEach((r) => { if (r.thumb && !thumbUrls[r.thumb_path]) thumbUrls[r.thumb_path] = URL.createObjectURL(r.thumb); });
-    setRows(local);
+    setRows(local.filter((r) => !removed.some((x) => x.id === r.id)));
   }
 
   function setRows(next) {
@@ -166,7 +167,6 @@
     resetFrames();
     playerEl.classList.remove('controls-hidden');
     playerEl.classList.toggle('mirror', mirrored(r));
-    disarmDelete();
     const d = new Date(r.recorded_at);
     pLabel.textContent = dayKey(d) === dayKey(new Date()) ? timeLabel(d) : `${dayTitle(d)}, ${timeLabel(d)}`;
     pVideo.pause();
@@ -280,7 +280,6 @@
     pVideo.load();
     if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
     playerEl.classList.add('hidden');
-    disarmDelete();
   }
 
   function updatePlayIcon() {
@@ -376,41 +375,56 @@
     pLoop.setAttribute('aria-pressed', String(loop));
   });
 
-  // Delete: tap once to arm, tap again to confirm.
-  function disarmDelete() {
-    if (deleteArmed) clearTimeout(deleteArmed);
-    deleteArmed = null;
-    pDelete.classList.remove('confirm');
-    pDelete.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
-    pDelete.setAttribute('aria-label', 'Delete this swing');
+  // Delete: one tap, with Undo offered until you leave the gallery or the app.
+  // Until then the swings are only hidden, so nothing is lost if the app closes unexpectedly.
+  let removed = [];          // hidden, waiting to be deleted for good; oldest first
+  const latestChanged = () => onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
+
+  function offerUndo() {
+    if (!removed.length) { undo().hide(); return; }
+    undo().show(removed.length === 1 ? 'Swing deleted' : `${removed.length} swings deleted`, undoDelete);
   }
-  pDelete.addEventListener('click', async () => {
-    if (!deleteArmed) {
-      pDelete.classList.add('confirm');
-      pDelete.textContent = 'Delete?';
-      pDelete.setAttribute('aria-label', 'Tap again to delete');
-      deleteArmed = setTimeout(disarmDelete, 3000);
-      return;
-    }
-    disarmDelete();
+
+  pDelete.addEventListener('click', () => {
     const r = rows[current];
     if (!r) return;
-    pDelete.disabled = true;
-    try {
-      await store().deleteSwing(r);
-      rows.splice(current, 1);
-      render();
-      onChanged(rows[0] || null, rows[0] && rows[0].thumb_path ? thumbUrls[rows[0].thumb_path] : null);
-      if (rows.length) play(Math.min(current, rows.length - 1));
-      else nav().back();
-    } catch (_) {
-      pLoading.classList.remove('hidden');
-      pLoading.textContent = 'Couldn\'t delete this swing. Try again.';
-      setTimeout(() => { pLoading.classList.add('hidden'); pLoading.textContent = 'Loading…'; }, 2500);
-    } finally {
-      pDelete.disabled = false;
-    }
+    removed.push(r);
+    rows.splice(current, 1);
+    render();
+    latestChanged();
+    offerUndo();
+    if (rows.length) play(Math.min(current, rows.length - 1));
+    else { loadToken++; current = -1; nav().back(); }
   });
+
+  // Brings back the last one deleted, and shows it. Undo again for the one before.
+  function undoDelete() {
+    const r = removed.pop();
+    if (!r) return;
+    const watching = !playerEl.classList.contains('hidden');
+    rows.push(r);
+    rows.sort(store().newest);
+    render();
+    latestChanged();
+    const i = rows.indexOf(r);
+    if (watching) { play(i); pDelete.focus({ preventScroll: true }); }
+    else {
+      const thumb = bodyEl.querySelectorAll('.thumb')[i];
+      thumb.scrollIntoView({ block: 'nearest' });
+      thumb.focus({ preventScroll: true });
+    }
+    offerUndo();
+  }
+
+  async function finishDeleting() {
+    if (!removed.length) return;
+    const gone = removed;
+    removed = [];
+    undo().hide();
+    const results = await Promise.allSettled(gone.map((r) => store().deleteSwing(r)));
+    if (results.some((x) => x.status === 'rejected')) onDeleteFailed();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finishDeleting(); });
 
   // Tap the video to hide/show the controls, like a normal video player.
   const toggleControls = () => {
@@ -467,6 +481,7 @@
       if (o.setSetting) setSetting = o.setSetting;
       if (o.onChanged) onChanged = o.onChanged;
       if (o.onClosed) onClosed = o.onClosed;
+      if (o.onDeleteFailed) onDeleteFailed = o.onDeleteFailed;
     },
   };
 })();

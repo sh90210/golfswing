@@ -28,8 +28,9 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <div id="message" class="hidden">
+      <h1 id="messageTitle"></h1>
       <p id="messageText"></p>
-      <button id="retryBtn" class="text-btn">Enable camera</button>
+      <button id="retryBtn" class="text-btn">Try again</button>
     </div>
 
     <!-- Floating bar. The middle button never moves; the sides change during a replay. -->
@@ -195,11 +196,15 @@
     </div>
   </section>
 
+  <!-- Sits above whichever screen is open -->
+  <div id="undo" class="hidden"><span id="undoText" role="status"></span><button id="undoBtn">Undo</button></div>
+
   <script src="vendor/mp4-muxer.js"></script>
   <script src="store.js"></script>
   <script src="detector.js"></script>
   <script src="watcher.js"></script>
   <script src="nav.js"></script>
+  <script src="undo.js"></script>
   <script src="metronome.js"></script>
   <script src="timing.js"></script>
   <script src="analyzer.js"></script>
