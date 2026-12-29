@@ -414,7 +414,7 @@
     metBtn.classList.toggle('on', metOn);
     metBtn.setAttribute('aria-pressed', String(metOn));
     metBtn.setAttribute('aria-label', `Metronome, ${settings.bpm} beats per minute`);
-    $('metLabel').textContent = `${settings.bpm} bpm`;
+    $('metLabel').textContent = `${settings.bpm} BPM`;
     $('metSwitch').checked = metOn;
     $('bpmVal').textContent = settings.bpm;
     $('bpmRange').value = settings.bpm;
@@ -431,9 +431,9 @@
   function renderMode() {
     const auto = autoMode();
     modeBtn.classList.toggle('timer', !auto);
-    $('modeLabel').textContent = auto ? 'auto' : 'timer';
-    $('mainMode').textContent = auto ? 'AUTO' : `${settings.countdown}s`;
-    modeBtn.setAttribute('aria-label', auto ? 'Mode: records when you swing. Tap for timer' : 'Mode: records after a countdown. Tap for auto');
+    $('modeLabel').textContent = auto ? 'Auto' : 'Timer';
+    $('mainMode').textContent = auto ? '' : `${settings.countdown}s`;
+    modeBtn.setAttribute('aria-label', auto ? 'Auto: records when you swing. Tap for Timer' : `Timer: records after ${settings.countdown} seconds. Tap for Auto`);
   }
   modeBtn.addEventListener('click', () => {
     if (session) return;
@@ -482,7 +482,7 @@
           if (tries < 3) continue;   // another video format may work
           autoBroken = true;
           renderMode();
-          toast('Auto mode doesn\'t work on this phone. Using the countdown.', 'err', 4000);
+          toast('Auto mode doesn\'t work on this phone. Using Timer instead.', 'err', 4000);
           return null;
         }
       }
@@ -586,7 +586,7 @@
     const done = !!(clip && clip.saved);
     saveBtn.disabled = !clip || busy || done;
     saveBtn.classList.toggle('done', done);
-    saveCaption.textContent = done ? 'saved' : busy ? 'saving' : session ? 'save' : 'save last swing';
+    saveCaption.textContent = done ? 'Saved' : busy ? 'Saving…' : session ? 'Save' : 'Save last swing';
   }
 
   saveBtn.addEventListener('click', async () => {
