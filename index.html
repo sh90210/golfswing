@@ -109,22 +109,6 @@
       </div>
       <p class="note">"When I swing" spots full swings by itself, practice swings included. Use the countdown for putts and short chips.</p>
 
-      <h3>Metronome</h3>
-      <div class="group">
-        <div class="row">
-          <span class="label">Metronome</span>
-          <label class="switch"><input type="checkbox" id="metSwitch" aria-label="Metronome"><span></span></label>
-        </div>
-        <div class="row col">
-          <div class="bpm">
-            <button id="bpmDec" class="bpm-step" aria-label="Slower">−</button>
-            <div><strong id="bpmVal">60</strong> BPM</div>
-            <button id="bpmInc" class="bpm-step" aria-label="Faster">+</button>
-          </div>
-          <input id="bpmRange" type="range" min="30" max="200" step="1" aria-label="Beats per minute">
-        </div>
-      </div>
-
       <h3>Timing</h3>
       <div class="group">
         <div class="row" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="s">
@@ -142,6 +126,22 @@
         <div class="row" data-key="gap" data-min="0" data-max="5" data-step="0.5" data-unit="s">
           <span class="label">Pause between replays</span>
           <div class="stepper"><button class="dec" aria-label="Shorter pause between replays">−</button><span class="val"></span><button class="inc" aria-label="Longer pause between replays">+</button></div>
+        </div>
+      </div>
+
+      <h3>Metronome</h3>
+      <div class="group">
+        <div class="row">
+          <span class="label">Metronome</span>
+          <label class="switch"><input type="checkbox" id="metSwitch" aria-label="Metronome"><span></span></label>
+        </div>
+        <div class="row col">
+          <div class="bpm">
+            <button id="bpmDec" class="bpm-step" aria-label="Slower">−</button>
+            <div><strong id="bpmVal">60</strong> BPM</div>
+            <button id="bpmInc" class="bpm-step" aria-label="Faster">+</button>
+          </div>
+          <input id="bpmRange" type="range" min="30" max="200" step="1" aria-label="Beats per minute">
         </div>
       </div>
 
