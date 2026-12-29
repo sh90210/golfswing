@@ -55,7 +55,7 @@
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
   }
   function daySub(d, n) {
-    return `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${n}`;
+    return `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${n} swing${n === 1 ? '' : 's'}`;
   }
   function timeLabel(d) { return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
   function fmt(sec) {
@@ -121,7 +121,7 @@
   }
 
   function render() {
-    countEl.textContent = rows.length ? `${rows.length} clip${rows.length === 1 ? '' : 's'}` : '';
+    countEl.textContent = rows.length ? `${rows.length} swing${rows.length === 1 ? '' : 's'}` : '';
     if (!rows.length) {
       renderMessage('No saved swings yet', 'During a replay, tap Save to keep that swing on this phone.');
       return;
@@ -151,7 +151,7 @@
       ]));
     });
     const total = rows.reduce((s, r) => s + (Number(r.size_bytes) || 0), 0);
-    frag.appendChild(el('p', { class: 'g-foot', text: `${rows.length} swing${rows.length === 1 ? '' : 's'} · ${fmtMB(total)} MB` }));
+    frag.appendChild(el('p', { class: 'g-foot', text: `Using ${fmtMB(total)} MB on this phone` }));
     bodyEl.replaceChildren(frag);
   }
 
