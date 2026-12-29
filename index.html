@@ -28,8 +28,9 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <div id="message" class="hidden">
+      <h1 id="messageTitle"></h1>
       <p id="messageText"></p>
-      <button id="retryBtn" class="text-btn">Enable camera</button>
+      <button id="retryBtn" class="text-btn">Try again</button>
     </div>
 
     <!-- Floating bar. The middle button never moves; the sides change during a replay. -->
@@ -108,22 +109,6 @@
       </div>
       <p class="note">"When I swing" spots full swings by itself, practice swings included. Use the countdown for putts and short chips.</p>
 
-      <h3>Metronome</h3>
-      <div class="group">
-        <div class="row">
-          <span class="label">Metronome</span>
-          <label class="switch"><input type="checkbox" id="metSwitch" aria-label="Metronome"><span></span></label>
-        </div>
-        <div class="row col">
-          <div class="bpm">
-            <button id="bpmDec" class="bpm-step" aria-label="Slower">−</button>
-            <div><strong id="bpmVal">60</strong> BPM</div>
-            <button id="bpmInc" class="bpm-step" aria-label="Faster">+</button>
-          </div>
-          <input id="bpmRange" type="range" min="30" max="200" step="1" aria-label="Beats per minute">
-        </div>
-      </div>
-
       <h3>Timing</h3>
       <div class="group">
         <div class="row" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="s">
@@ -141,6 +126,22 @@
         <div class="row" data-key="gap" data-min="0" data-max="5" data-step="0.5" data-unit="s">
           <span class="label">Pause between replays</span>
           <div class="stepper"><button class="dec" aria-label="Shorter pause between replays">−</button><span class="val"></span><button class="inc" aria-label="Longer pause between replays">+</button></div>
+        </div>
+      </div>
+
+      <h3>Metronome</h3>
+      <div class="group">
+        <div class="row">
+          <span class="label">Metronome</span>
+          <label class="switch"><input type="checkbox" id="metSwitch" aria-label="Metronome"><span></span></label>
+        </div>
+        <div class="row col">
+          <div class="bpm">
+            <button id="bpmDec" class="bpm-step" aria-label="Slower">−</button>
+            <div><strong id="bpmVal">60</strong> BPM</div>
+            <button id="bpmInc" class="bpm-step" aria-label="Faster">+</button>
+          </div>
+          <input id="bpmRange" type="range" min="30" max="200" step="1" aria-label="Beats per minute">
         </div>
       </div>
 
@@ -195,11 +196,15 @@
     </div>
   </section>
 
+  <!-- Sits above whichever screen is open -->
+  <div id="undo" class="hidden"><span id="undoText" role="status"></span><button id="undoBtn">Undo</button></div>
+
   <script src="vendor/mp4-muxer.js"></script>
   <script src="store.js"></script>
   <script src="detector.js"></script>
   <script src="watcher.js"></script>
   <script src="nav.js"></script>
+  <script src="undo.js"></script>
   <script src="metronome.js"></script>
   <script src="timing.js"></script>
   <script src="analyzer.js"></script>

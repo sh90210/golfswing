@@ -31,6 +31,10 @@ html, body {
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
 button:focus-visible, input:focus-visible, .switch input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; }
 
+/* Every button reacts the moment it's pressed. */
+button:active:not(:disabled) { opacity: .6; }
+#mainBtn:active:not(:disabled), .d-side:active:not(:disabled) { opacity: 1; } /* these have their own */
+
 .hidden { display: none !important; }
 
 /* ---------- Camera screen ---------- */
@@ -80,7 +84,7 @@ body.running .toast { top: calc(168px + var(--safe-top)); }
 }
 #dock button { padding: 0; }
 .d-side { grid-row: 1; width: 100%; height: 72px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: min(.84375rem, calc(var(--side, 68px) * .26)); line-height: 1.35; font-weight: 800; white-space: nowrap; }
-.d-side:active { background: #333a30; }
+.d-side:active:not(:disabled) { background: #333a30 !important; color: var(--fg); }
 #galleryBtn { grid-column: 1; }
 #metBtn { grid-column: 2; }
 #mainBtn { grid-column: 3; }
@@ -125,11 +129,13 @@ body.has-clip:not(.running) #saveBtn {
 }
 
 #message {
-  position: absolute; inset: 0; z-index: 6;
+  position: absolute; inset: 0; z-index: 4; /* under the bar, so saved swings stay in reach */
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 32px; text-align: center; background: var(--bg);
+  padding: 32px 32px 140px; overflow-y: auto; text-align: center; background: var(--bg);
 }
-#message p { font-size: 1.125rem; line-height: 1.5; max-width: 320px; }
+#message h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; font-weight: 900; }
+#message p { margin: 12px 0 20px; font-size: 1.125rem; line-height: 1.5; max-width: 320px; }
+#message .text-btn { background: var(--accent); color: var(--ink); font-weight: 800; min-height: 48px; padding: 10px 24px; border-radius: 24px; }
 
 .toast {
   position: absolute; z-index: 7;
@@ -172,9 +178,8 @@ body.has-clip:not(.running) #saveBtn {
   display: flex; justify-content: space-between; align-items: center;
   padding: 12px 14px;
   min-height: 56px; flex-wrap: wrap; gap: 6px 0;
-  border-bottom: 1px solid var(--line);
 }
-.row:last-child { border-bottom: 0; }
+.row:not(.hidden) ~ .row { border-top: 1px solid var(--line); }
 .row.col { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
 .label { font-size: 1rem; }
 
@@ -279,7 +284,6 @@ body.has-clip:not(.running) #saveBtn {
 .p-chips .chip { padding: 9px 12px; font-size: 0.9375rem; text-align: center; }
 .round-btn { flex: none; width: 48px; height: 48px; border-radius: 50%; background: rgba(29,33,28,.82); color: #fff; display: grid; place-items: center; padding: 0; }
 .round-btn.danger { color: #ff9a8c; }
-.round-btn.confirm { width: auto; padding: 0 16px; border-radius: 24px; background: var(--rec); color: #1b0703; font-weight: 800; font-size: 1rem; }
 .p-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.0625rem; z-index: 1; }
 .p-bottom { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(22px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 14px; }
 .p-strip { display: flex; width: 100%; max-width: 400px; margin: 0 auto; padding: 5px; border-radius: 26px; background: rgba(29,33,28,.82); }
@@ -298,5 +302,16 @@ body.has-clip:not(.running) #saveBtn {
 #pPlay .i-play, #pPlay.paused .i-pause { display: none; }
 #pPlay.paused .i-play { display: block; }
 #player.controls-hidden .p-top, #player.controls-hidden .p-bottom { visibility: hidden; }
+
+/* ---------- Undo bar ---------- */
+#undo {
+  position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(22px + var(--safe-bottom));
+  display: flex; align-items: center; gap: 4px; width: max-content; max-width: calc(100vw - 28px);
+  padding: 4px 4px 4px 20px; border-radius: 28px; background: #333a30; font-size: 1rem; font-weight: 700;
+}
+#undo button { min-height: 48px; padding: 0 18px; border-radius: 24px; color: var(--accent); font-weight: 800; }
+#player:not(.hidden) ~ #undo { bottom: calc(180px + var(--safe-bottom)); }
+#player.controls-hidden:not(.hidden) ~ #undo { visibility: hidden; }
+body.can-undo .sheet-body { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 @media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
