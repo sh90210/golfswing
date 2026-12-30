@@ -10,6 +10,7 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 - Optional slow-motion replays (last replay or all, at ¼×, ½× or ¾×)
 - **Metronome** (30-200 BPM), and each swing's own tempo measured from the video
 - **Key positions** in the player: jump to address, top, impact or finish
+- **Swing lines** on saved swings filmed down the line: head circle, back line and butt line, placed from your setup and draggable
 - **Save** a swing during its replay; saved swings stay on the phone, no sign-in needed
 - Works with no internet after the first load
 - **Gallery** of saved swings grouped by day, with an in-app player (speed, scrub, frame by frame, pinch to zoom, loop, delete, swipe between swings)
@@ -21,6 +22,7 @@ A simple web app (PWA) for the driving range: set your phone up, tap start, and 
 - Plain HTML/CSS/JavaScript, no build step. Hosted on GitHub Pages from `main`.
 - `app.js`: camera, record/replay loop, settings
 - `analyzer.js`: finds the hands in a finished clip (MediaPipe Pose, bundled) so `timing.js` can measure the tempo; also makes thumbnails
+- `lines.js`: where the swing lines go, and drawing and dragging them
 - `metronome.js`: the metronome
 - `nav.js`: makes the phone's Back button step back inside the app
 - `undo.js`: the Undo bar after deleting swings or resetting settings

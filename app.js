@@ -23,6 +23,8 @@
     mirror: true,
     beeps: true,
     bpm: 60,            // metronome speed
+    lines: false,       // swing lines on saved swings
+    lineHead: true, lineBack: true, lineButt: true,
     facing: 'user',     // 'user' = front camera, 'environment' = back camera
   };
   const STORE_KEY = 'golfswing.settings.v3';
@@ -40,7 +42,7 @@
     }
   }
   function saveSettings() {
-    undo.hide(); // a new choice was made, so there's nothing to go back to
+    if (!settingsSheet.classList.contains('hidden')) undo.hide(); // a new choice was made, so there's nothing to go back to
     try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {}
   }
   let settings = loadSettings();
