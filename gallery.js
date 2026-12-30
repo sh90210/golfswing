@@ -161,6 +161,8 @@
     current = index;
     const r = rows[index];
     const token = ++loadToken;
+    playing = null;
+    renderLines();
     const opening = playerEl.classList.contains('hidden');
     playerEl.classList.remove('hidden');
     if (opening) nav().push('player', closePlayer);
@@ -194,6 +196,8 @@
     }
     pLoading.classList.add('hidden');
     pLoading.textContent = 'Loading…';
+    playing = { r, blob };
+    renderLines();
     pVideo.loop = loop;
     pVideo.playbackRate = rate;
     pVideo.defaultPlaybackRate = rate;
@@ -240,7 +244,7 @@
       else if (open()) r.noTiming = true;
     } catch (_) { r.noTiming = true; }
     measuring = null;
-    if (open()) renderTempo(r);
+    if (open()) { renderTempo(r); renderLines(); }
     else if (!playerEl.classList.contains('hidden')) play(current); // moved to another swing meanwhile
   }
 
@@ -273,8 +277,90 @@
     showSpot(b.dataset.k);
   });
 
+  // ---------- Swing lines ----------
+  const LINES = { head: 'lineHead', back: 'lineBack', butt: 'lineButt' };
+  const lineBtns = [...document.querySelectorAll('.p-lines [data-l]')];
+  const pLinesBtn = $('pLinesBtn');
+  const pLinesReset = $('pLinesReset');
+  const pLinesNote = $('pLinesNote');
+  let playing = null;        // the swing on screen, once its video has loaded: { r, blob }
+  let finding = null;        // the swing whose golfer is being looked for
+  let note = null;           // { r, text }
+  const overlay = window.GS.lines.create($('pLines'), {
+    onGrab: () => pVideo.pause(),
+    onTap: () => toggleControls(),
+    onMoved: (next) => { if (playing) { keepLines(playing.r, next); renderLines(); } },
+  });
+  function keepLines(r, next) {
+    r.lines = next;
+    if (note && note.r === r) note = null;
+    store().updateSwing(r, { lines: next }).catch(() => {});
+  }
+
+  function renderLines() {
+    const s = getSettings();
+    const r = playing && playing.r;
+    const on = !!s.lines;
+    pLinesBtn.setAttribute('aria-pressed', String(on));
+    lineBtns.forEach((b) => {
+      b.classList.toggle('hidden', !on);
+      b.setAttribute('aria-pressed', String(!!s[LINES[b.dataset.l]]));
+    });
+    const lines = (on && r && (r.lines || r.draftLines)) || null;
+    overlay.only({ head: s.lineHead, back: s.lineBack, butt: s.lineButt });
+    overlay.show(lines);
+    pLinesReset.classList.toggle('hidden', !(lines && lines.moved));
+    // The timing says when address is, so wait for it if it's still being measured.
+    const waiting = !!r && measuring === r;
+    if (on && r && !lines && !waiting) findLines(playing);
+    const text = !on || !r ? '' : !lines ? 'Finding you…' : note && note.r === r ? note.text : '';
+    pLinesNote.textContent = text;
+    pLinesNote.classList.toggle('hidden', !text);
+  }
+
+  async function findLines({ r, blob }) {
+    if (finding) return; // the next one starts when this one is done
+    finding = r;
+    const t = r.timing;
+    const times = t ? [t.start - 0.05, t.start - 0.3, t.start + 0.1] : [0.1, 0.5, 1];
+    try {
+      const { width, height, body } = await analyzer().findBody(blob, times);
+      const next = body && window.GS.lines.place(body, width, height);
+      if (next) {
+        keepLines(r, next);
+        if (next.faceOn) note = { r, text: 'These lines work best when you film from behind, down the target line.' };
+      } else {
+        r.draftLines = window.GS.lines.standard(width, height);
+        note = { r, text: 'Couldn\'t find you in this video. Drag the lines into place.' };
+      }
+    } catch (_) {
+      r.draftLines = window.GS.lines.standard(pVideo.videoWidth || 720, pVideo.videoHeight || 1280);
+      note = { r, text: 'Couldn\'t place the lines. Drag them into place.' };
+    }
+    finding = null;
+    renderLines();
+  }
+
+  pLinesBtn.addEventListener('click', () => { setSetting('lines', !getSettings().lines); renderLines(); });
+  lineBtns.forEach((b) => b.addEventListener('click', () => {
+    const key = LINES[b.dataset.l];
+    setSetting(key, !getSettings()[key]);
+    renderLines();
+  }));
+  // Back to where the app put them.
+  pLinesReset.addEventListener('click', () => {
+    if (!playing) return;
+    const { r } = playing;
+    r.draftLines = null;
+    keepLines(r, null);
+    renderLines();
+    pLinesBtn.focus({ preventScroll: true });
+  });
+
   function closePlayer() {
     loadToken++;
+    playing = null;
+    renderLines();
     pVideo.pause();
     pVideo.removeAttribute('src');
     pVideo.load();
@@ -443,7 +529,7 @@
   if (vv) vv.addEventListener('resize', () => playerEl.classList.toggle('zoomed', zoomed()));
   playerEl.addEventListener('touchstart', (e) => {
     swiped = false;
-    if (e.touches.length > 1 || zoomed() || e.target.closest('.p-bottom, .p-top')) { touchX = null; return; }
+    if (e.touches.length > 1 || zoomed() || e.target.closest('.p-bottom, .p-top, .hit')) { touchX = null; return; }
     touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
   }, { passive: true });
   playerEl.addEventListener('touchend', (e) => {

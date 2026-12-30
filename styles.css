@@ -1,4 +1,4 @@
-@font-face { font-family: Nunito; src: url(vendor/fonts/nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+@font-face { font-family: "Atkinson Next"; src: url(vendor/fonts/atkinson-next.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 
 :root {
   --bg: #11130f;
@@ -21,7 +21,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-  font-family: Nunito, Roboto, system-ui, sans-serif;
+  font-family: "Atkinson Next", Roboto, system-ui, sans-serif;
   overflow: hidden;
   overscroll-behavior: none;
   user-select: none;
@@ -40,7 +40,7 @@ button:active:not(:disabled) { opacity: .6; }
 /* ---------- Camera screen ---------- */
 #stage { position: fixed; inset: 0; background: #000; }
 #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
-body.mirror #stage video, #player.mirror #pVideo,
+body.mirror #stage video, #player.mirror #pVideo, #player.mirror #pLines,
 .thumb.mirror img, #galleryBtn.mirror img { transform: scaleX(-1); }
 #stage #playback { object-fit: contain; } /* the whole picture, so the club is never cut off */
 #playback { visibility: hidden; }
@@ -285,6 +285,28 @@ body.has-clip:not(.running) #saveBtn {
 .round-btn { flex: none; width: 48px; height: 48px; border-radius: 50%; background: rgba(29,33,28,.82); color: #fff; display: grid; place-items: center; padding: 0; }
 .round-btn.danger { color: #ff9a8c; }
 .p-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.0625rem; z-index: 1; }
+/* Swing lines, drawn exactly over the picture. Only the lines themselves catch a touch. */
+#pLines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; --head: #ffd60a; --back: #5ad1ff; --butt: #ff7ad9; }
+#pLines .l-head { --c: var(--head); }
+#pLines .l-back { --c: var(--back); }
+#pLines .l-butt { --c: var(--butt); }
+#pLines * { fill: none; stroke-linecap: round; }
+#pLines .shade { stroke: rgba(0,0,0,.45); stroke-width: 6px; }
+#pLines .line { stroke: var(--c); stroke-width: 3px; }
+#pLines .dot { stroke: var(--c); stroke-width: 13px; }
+#pLines .hit { stroke: transparent; stroke-width: 44px; pointer-events: stroke; touch-action: none; cursor: grab; outline: none; }
+#pLines .hit:focus-visible { stroke: rgba(255,255,255,.4); }
+.p-top, .p-lines { pointer-events: none; } /* the gaps between buttons belong to the video */
+.p-top > :not(.p-lines), .p-lines button { pointer-events: auto; }
+.p-lines { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; max-width: 400px; margin: 0 auto; }
+.p-lines button { min-height: 44px; padding: 0 12px; border-radius: 22px; background: rgba(29,33,28,.82); font-size: min(.9375rem, 22px); font-weight: 800; }
+.p-lines [data-l] { color: var(--muted); }
+.p-lines [data-l]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; border: 2px solid var(--c); vertical-align: -1px; }
+.p-lines [data-l][aria-pressed=true] { color: var(--fg); }
+.p-lines [data-l][aria-pressed=true]::before { background: var(--c); }
+#pLinesBtn[aria-pressed=true] { background: var(--accent); color: var(--ink); }
+#pLinesNote { margin: 0; padding: 8px 14px; border-radius: 20px; background: rgba(29,33,28,.9); font-size: .9375rem; line-height: 1.35; font-weight: 600; }
+
 .p-bottom { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(22px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 14px; }
 .p-strip { display: flex; width: 100%; max-width: 400px; margin: 0 auto; padding: 5px; border-radius: 26px; background: rgba(29,33,28,.82); }
 .p-strip button { flex: 1; height: 44px; padding: 0; border-radius: 22px; font-size: min(.9375rem, 5vw); font-weight: 800; }

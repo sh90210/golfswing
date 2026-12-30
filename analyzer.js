@@ -159,6 +159,60 @@
     }
   }
 
+  // ---------- The golfer at address, for the swing lines ----------
+  // Its own copy of the model, because this one also outlines the body.
+  let outlinePromise = null;
+  function prepareOutline() {
+    if (!outlinePromise) {
+      outlinePromise = (async () => {
+        const lib = await import(`${BASE}vision_bundle.mjs`);
+        return lib.PoseLandmarker.createFromOptions(
+          { wasmLoaderPath: `${BASE}vision_wasm_internal.js`, wasmBinaryPath: `${BASE}vision_wasm_internal.wasm` },
+          { baseOptions: { modelAssetPath: `${BASE}pose_landmarker_lite.task`, delegate: 'CPU' }, runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true });
+      })();
+      outlinePromise.catch(() => { outlinePromise = null; });
+    }
+    return outlinePromise;
+  }
+
+  // Looks at the given moments in turn until the golfer is found.
+  // Returns { width, height, body } where body is { landmarks, mask }, or null if nobody was found.
+  async function findBody(blob, times) {
+    const model = await prepareOutline();
+    const url = URL.createObjectURL(blob);
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(v);
+    v.src = url;
+    try {
+      await once(v, 'loadeddata', 8000);
+      const width = v.videoWidth, height = v.videoHeight;
+      if (!width) throw new Error('unreadable');
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(480, width);
+      canvas.height = Math.round(canvas.width * height / width);
+      const ctx = canvas.getContext('2d');
+      for (const t of times) {
+        const seeked = once(v, 'seeked', 2000);
+        v.currentTime = Math.max(0.001, t);
+        await seeked;
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        const res = model.detect(canvas);
+        const m = res.segmentationMasks && res.segmentationMasks[0];
+        const mask = m ? { data: m.getAsFloat32Array().slice(), width: m.width, height: m.height } : null;
+        if (res.close) res.close();
+        if (res.landmarks[0]) return { width, height, body: { landmarks: res.landmarks[0], mask } };
+      }
+      return { width, height, body: null };
+    } finally {
+      v.removeAttribute('src');
+      v.load();
+      v.remove();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   // ---------- Thumbnails ----------
   // Grab a few small frames while recording (cheap).
   function startSampler(video, t0) {
@@ -198,5 +252,5 @@
   }
 
   window.GS = window.GS || {};
-  window.GS.analyzer = { prepare, get ready() { return !!pose; }, measureClip, startSampler, makeThumbnail };
+  window.GS.analyzer = { prepare, get ready() { return !!pose; }, measureClip, findBody, startSampler, makeThumbnail };
 })();
