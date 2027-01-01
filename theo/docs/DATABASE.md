@@ -2,6 +2,8 @@
 
 Without it, everything lives on one tablet. With it, his progress is backed up, can move to another device, and Claude can read what happened and send a tune-up without anyone touching the tablet.
 
+It is set up: Supabase project `theos-world`, in Seoul. The steps below are for doing it again.
+
 ## Set up (Supabase)
 
 1. Create a project. Seoul is `ap-northeast-2`. The free plan is plenty, but free projects pause when unused for about a week.
