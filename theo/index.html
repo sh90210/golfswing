@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Theo's World</title>
+<meta name="description" content="Math, news, writing, exploring and football in one place.">
+<meta name="theme-color" content="#1E7A4C">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&family=Nunito:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/ballon.css">
+<link rel="stylesheet" href="css/explore.css">
+</head>
+<body>
+<header class="bar" id="bar">
+  <a class="bar-home" href="#/" aria-label="Home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M5 15 16 5l11 10v11a2 2 0 0 1-2 2h-6v-8h-6v8H7a2 2 0 0 1-2-2z" fill="currentColor"/></svg><span id="bar-title">Theo's World</span></a>
+  <div class="bar-right">
+    <span class="chip" title="Days in a row"><span aria-hidden="true">🔥</span><b id="streak">0</b><span class="sr">days in a row</span></span>
+    <a class="chip" href="#/locker" title="Ballon's Locker"><span aria-hidden="true">⚽</span><b id="coins">0</b><span class="sr">coins. Open the locker</span></a>
+    <button class="chip hold" id="grown" type="button" aria-label="Grown-ups: hold for two seconds">어른용<i></i></button>
+  </div>
+</header>
+<main id="view" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="sheet" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
